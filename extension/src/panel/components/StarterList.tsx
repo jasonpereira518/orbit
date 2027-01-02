@@ -37,9 +37,13 @@ function degradedCaption(reason: StartersDegradedReason | null | undefined): str
 function StarterCard({
   starter,
   onLog,
+  busy,
 }: {
   starter: ConversationStarter;
-  onLog?: (text: string) => void;
+  /** Answers whether it was saved. */
+  onLog?: (text: string) => Promise<boolean>;
+  /** Something is being saved, so nothing can be logged. */
+  busy?: boolean;
 }) {
   const [flashed, setFlashed] = useState<"copy" | "log" | null>(null);
 
@@ -72,11 +76,12 @@ function StarterCard({
           // where a networking CRM leaks. One button closes it.
           <button
             onClick={() => {
+              if (busy) return;
               void navigator.clipboard.writeText(starter.text);
-              onLog(starter.text);
-              flash("log");
+              void onLog(starter.text).then((saved) => saved && flash("log"));
             }}
-            className="inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-[11px] text-[var(--primary)] hover:bg-[var(--accent)]"
+            aria-disabled={busy}
+            className="inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-[11px] text-[var(--primary)] hover:bg-[var(--accent)] aria-disabled:opacity-50"
           >
             {flashed === "log" ? <Check size={11} /> : <PenLine size={11} />}
             {flashed === "log" ? "Logged" : "Copy & log"}
@@ -98,6 +103,7 @@ export function StarterList({
   // titles per call site — don't "fix" the difference by merging them.
   title = "What to say",
   onLog,
+  busy,
   limit = 2,
 }: {
   starters: ConversationStarter[];
@@ -105,7 +111,8 @@ export function StarterList({
   degraded: boolean;
   degradedReason?: StartersDegradedReason | null;
   title?: string;
-  onLog?: (text: string) => void;
+  onLog?: (text: string) => Promise<boolean>;
+  busy?: boolean;
   limit?: number;
 }) {
   const [expanded, setExpanded] = useState(false);
@@ -138,7 +145,7 @@ export function StarterList({
 
       <ul className="space-y-1.5">
         {shown.map((starter) => (
-          <StarterCard key={starter.id} starter={starter} onLog={onLog} />
+          <StarterCard key={starter.id} starter={starter} onLog={onLog} busy={busy} />
         ))}
         {loading && starters.length === 0 ? (
           <>

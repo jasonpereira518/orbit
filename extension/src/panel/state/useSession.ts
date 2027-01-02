@@ -1,18 +1,31 @@
-import { useAuth } from "@clerk/chrome-extension";
+import { useAuth, useClerk } from "@clerk/chrome-extension";
 import { CLERK_PUBLISHABLE_KEY, DEV_SECRET } from "@/lib/env";
 
 export type Session = {
   isLoaded: boolean;
-  isSignedIn: boolean;
+  /** Who is signed in, so that one account can be told from the next. Null is nobody. */
+  userId: string | null;
   getToken: () => Promise<string | null>;
+  /**
+   * With nobody signed in, take up a session begun in another tab since, which Clerk doesn't
+   * notice by itself. Rejects when it can't ask, and then nothing has changed.
+   */
+  lookAgain: () => Promise<void>;
 };
 
 function useClerkSession(): Session {
-  const { isLoaded, isSignedIn, getToken } = useAuth();
+  const { isLoaded, userId, getToken } = useAuth();
+  const clerk = useClerk();
   return {
     isLoaded,
-    isSignedIn: Boolean(isSignedIn),
+    userId: userId ?? null,
     getToken: () => getToken(),
+    lookAgain: async () => {
+      const client = await clerk.client?.reload();
+      // The same one Clerk takes when it starts.
+      const session = client?.lastActiveSessionId ?? client?.signedInSessions[0]?.id;
+      if (session) await clerk.setActive({ session });
+    },
   };
 }
 
@@ -23,8 +36,9 @@ function useClerkSession(): Session {
 function useDevSession(): Session {
   return {
     isLoaded: true,
-    isSignedIn: Boolean(DEV_SECRET),
+    userId: DEV_SECRET ? "dev" : null,
     getToken: async () => null,
+    lookAgain: async () => {},
   };
 }
 

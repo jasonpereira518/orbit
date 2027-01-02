@@ -7,16 +7,31 @@ import { fileURLToPath, URL } from "node:url";
  * Config for the design harness only.
  *
  * Deliberately omits @crxjs: that plugin injects extension bootstrapping into
- * every page it serves, which drags in @clerk/chrome-extension — and Clerk's
+ * every page it serves. And it swaps out @clerk/chrome-extension, whose
  * webextension-polyfill throws outright ("This script should only be loaded in
- * a browser extension") on a plain web page, leaving a blank screen.
+ * a browser extension") on a plain web page, leaving a blank screen. The panel
+ * asks it one thing, who is signed in, and dev/preview.tsx answers that.
  *
- * The harness is an ordinary web page that happens to import the panel's real
- * components, so it wants an ordinary Vite config.
+ * The harness is an ordinary web page that happens to run the panel's real
+ * <App/>, so otherwise it wants an ordinary Vite config.
  */
 export default defineConfig({
   root: fileURLToPath(new URL(".", import.meta.url)),
-  plugins: [tailwindcss(), react()],
+  plugins: [
+    tailwindcss(),
+    react(),
+    {
+      name: "preview-session",
+      enforce: "pre",
+      resolveId: (id) => (id === "@clerk/chrome-extension" ? "\0preview-session" : null),
+      load: (id) =>
+        id === "\0preview-session"
+          ? "export const useAuth = () => window.previewSession; export const useClerk = () => ({});"
+          : null,
+    },
+  ],
+  // Any value: it is what makes the panel ask Clerk rather than the dev server's shared secret.
+  define: { "import.meta.env.VITE_CLERK_PUBLISHABLE_KEY": JSON.stringify("preview") },
   resolve: {
     alias: {
       "@": fileURLToPath(new URL("./src", import.meta.url)),

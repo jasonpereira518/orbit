@@ -79,6 +79,7 @@ async function main() {
     ["/api/ops/sweep", { method: "POST" }],
     ["/api/sync/run", { method: "POST" }],
     ["/api/extension/me", {}],
+    ["/api/extension/home", {}],
     ["/api/mcp", { method: "POST", body: "{}", headers: { "content-type": "application/json" } }],
     ["/api/calendar/not-a-real-feed-token-0000000000", {}],
   ] as Array<[string, RequestInit]>) {

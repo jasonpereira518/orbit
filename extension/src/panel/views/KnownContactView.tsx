@@ -11,25 +11,28 @@
  * Cards are reserved for the two things that are actionable and dismissible as
  * a unit: the diff and the starters.
  */
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import {
   ArrowUpRight,
   CalendarClock,
-  Check,
   Loader2,
   PenLine,
   Radar,
   RefreshCw,
   X,
 } from "lucide-react";
-import type { ContactSnapshot, PageContext } from "@contract";
+import type { ContactSnapshot, MeResponse, PageContext } from "@contract";
 import { ApiError, type OrbitApi } from "@/lib/api";
 import { stripTracking } from "@/inject/dom/url";
+import { browser } from "@/lib/browser";
 import { APP_URL } from "@/lib/env";
 import { cn } from "@/lib/cn";
-import { relativeTime } from "@/lib/format";
+import { StatusLine } from "../components/chassis";
+import { Tier } from "../components/orbit";
 import { StarterList } from "../components/StarterList";
 import { Button, Chip, Meta, MicroLabel, Section } from "../components/ui";
+import { calledName } from "../state/headline";
+import { why, type Done, type Said } from "../state/useDone";
 import type { PanelState } from "../state/usePanel";
 
 const FOLLOW_UP_PRESETS = [
@@ -41,64 +44,97 @@ const FOLLOW_UP_PRESETS = [
 
 export function KnownContactView({
   contact,
+  dueReminderId,
   page,
+  me,
   state,
   api,
+  done,
   onChanged,
+  onDirtyChange,
+  held = false,
   arrived = false,
 }: {
   contact: ContactSnapshot;
+  /** The one Snooze moves and Done finishes. */
+  dueReminderId?: string;
   page: PageContext;
+  /** What `/me` said about whoever is signed in. `state.me` can still be the last account's. */
+  me: MeResponse | null;
   state: PanelState;
   api: OrbitApi;
-  onChanged: () => void;
+  done: Done;
+  /** Read the person again; `inPlace` leaves a message shown here on screen. */
+  onChanged: (options?: { inPlace: boolean }) => void;
+  onDirtyChange?: (dirty: boolean) => void;
+  /** The panel would show something else by now, but for what is typed here. */
+  held?: boolean;
   /** Just saved from this panel: the first blocks rise in under the closed seal. */
   arrived?: boolean;
 }) {
   const [panel, setPanel] = useState<"none" | "note" | "followup">("none");
   const [note, setNote] = useState("");
   const [busy, setBusy] = useState(false);
-  const [flash, setFlash] = useState<string | null>(null);
+  const [savingNote, setSavingNote] = useState(false);
+  const [flash, setFlash] = useState<Said | null>(null);
   const [dismissed, setDismissed] = useState<string[]>([]);
   const [editingSummary, setEditingSummary] = useState(false);
   const [summaryDraft, setSummaryDraft] = useState("");
   const [summaryBusy, setSummaryBusy] = useState(false);
   const [radarBusy, setRadarBusy] = useState(false);
 
+  const summaryChanged = editingSummary && summaryDraft !== (contact.aiSummary ?? "");
+  const unsaved = note.trim() !== "" || summaryChanged;
+  useEffect(() => onDirtyChange?.(unsaved), [unsaved, onDirtyChange]);
+
   const changes = (state.resolved?.changes ?? []).filter(
     (change) => !dismissed.includes(change.field)
   );
-  const firstName = contact.preferredName ?? contact.fullName.split(/\s+/)[0];
+  const firstName = calledName(contact);
+  const noteBlocked = busy || savingNote || !note.trim();
+  // A note put away with its button is kept, but it can't be out of sight while it holds the panel.
+  const noteOpen = panel === "note" || (held && note.trim() !== "");
 
-  const toast = (message: string) => {
-    setFlash(message);
-    setTimeout(() => setFlash(null), 1800);
-  };
+  const toast = (text: string, worked: boolean) => setFlash({ text, worked });
+  useEffect(() => {
+    if (!flash) return;
+    const timer = window.setTimeout(() => setFlash(null), 1800);
+    return () => window.clearTimeout(timer);
+  }, [flash]);
 
-  const logNote = async (text: string, type = "note") => {
-    if (!text.trim()) return;
+  /** Whether it was saved. */
+  const logNote = async (text: string, type = "note"): Promise<boolean> => {
+    if (busy || !text.trim()) return false;
     setBusy(true);
+    if (type === "note") setSavingNote(true);
     try {
       await api.logInteraction({
         contactId: contact.id,
         rawNotes: text,
         interactionType: type,
       });
-      setNote("");
-      setPanel("none");
-      toast("Note added");
-      onChanged();
-    } catch {
-      toast("Couldn't save that");
+      // A logged suggestion isn't the note in the box, which may be half typed.
+      if (type === "note") {
+        setNote("");
+        setPanel("none");
+      }
+      toast("Note added", true);
+      // The suggestion stays on screen, to say it was logged.
+      onChanged({ inPlace: type !== "note" });
+      return true;
+    } catch (error) {
+      toast(why(error, "Couldn't save that"), false);
+      return false;
     } finally {
       setBusy(false);
+      if (type === "note") setSavingNote(false);
     }
   };
 
   // A LinkedIn post by this contact, when the person let the extension save posts to Radar
   // (Radar's settings). Off, or on any other page, there is nothing to show.
   const canSaveToRadar =
-    page.kind === "post" && state.me?.capabilities.radarCaptureLinkedinActivity === true;
+    page.kind === "post" && me?.capabilities.radarCaptureLinkedinActivity === true;
 
   const saveToRadar = async () => {
     // What they highlighted, else the post's own words, else the whole update. The server
@@ -107,7 +143,7 @@ export function KnownContactView({
       ? page.text.blob
       : (page.text.postBody ?? page.text.blob);
     if (!excerpt.trim()) {
-      toast("There's no text on this post to save");
+      toast("There's no text on this post to save", false);
       return;
     }
     setRadarBusy(true);
@@ -119,28 +155,32 @@ export function KnownContactView({
         url: stripTracking(page.sourceUrl),
         seenAt: page.capturedAt,
       });
-      toast(result.duplicate ? "Already in Radar" : "Saved to Radar");
+      toast(result.duplicate ? "Already in Radar" : "Saved to Radar", true);
     } catch (err) {
       // The server's own words for a refusal it explains (capture off, contact gone).
       toast(
         err instanceof ApiError && (err.status === 400 || err.status === 404)
           ? err.message
-          : "Couldn't save that"
+          : "Couldn't save that",
+        false
       );
     } finally {
       setRadarBusy(false);
     }
   };
 
-  const scheduleFollowUp = async (days: number) => {
+  const scheduleFollowUp = async (days: number, reminderId?: string) => {
     setBusy(true);
     try {
-      await api.followUp({ contactId: contact.id, inDays: days });
-      setPanel("none");
-      toast(`Follow-up in ${days} days`);
-      onChanged();
-    } catch {
-      toast("Couldn't schedule that");
+      await api.followUp({ contactId: contact.id, inDays: days, reminderId });
+      // A Snooze can finish while a note is being typed; that box stays.
+      setPanel((open) => (open === "followup" ? "none" : open));
+      toast(`Follow-up in ${days} days`, true);
+      onChanged({ inPlace: true });
+    } catch (error) {
+      toast("Couldn't schedule that", false);
+      // The reminder was removed in Orbit since, so what is on screen is out of date.
+      if (error instanceof ApiError && error.code === "not_found") onChanged({ inPlace: true });
     } finally {
       setBusy(false);
     }
@@ -157,10 +197,10 @@ export function KnownContactView({
         page,
         fields: fields as never,
       });
-      toast("Updated");
+      toast("Updated", true);
       onChanged();
     } catch {
-      toast("Couldn't update");
+      toast("Couldn't update", false);
     } finally {
       setBusy(false);
     }
@@ -176,10 +216,10 @@ export function KnownContactView({
         fields: { fullName: contact.fullName, aiSummary: summaryDraft.trim() },
       });
       setEditingSummary(false);
-      toast("Description saved");
+      toast("Description saved", true);
       onChanged();
     } catch {
-      toast("Couldn't save that");
+      toast("Couldn't save that", false);
     } finally {
       setSummaryBusy(false);
     }
@@ -199,22 +239,38 @@ export function KnownContactView({
 
   return (
     <>
-      <div className={arrived ? "scroll-area reveal-stagger flex-1" : "scroll-area flex-1"}>
+      <div className="flex shrink-0 flex-wrap items-center gap-x-3 gap-y-2 px-4 pb-3">
+        <Tier tier={contact.closenessTier} />
         {contact.isFollowUpOverdue ? (
-          <div className="flex items-center gap-2 border-l-2 border-[var(--destructive)] bg-[color-mix(in_srgb,var(--destructive)_10%,transparent)] px-3 py-2">
-            <CalendarClock size={12} className="shrink-0 text-[var(--destructive)]" />
-            <span className="flex-1 text-[12px]">
-              Follow-up was due {relativeTime(contact.nextFollowUpAt)}
-            </span>
-            <button
-              onClick={() => void scheduleFollowUp(7)}
-              className="shrink-0 text-[11px] text-[var(--primary)] hover:underline"
+          <span className="ml-auto flex gap-1.5">
+            <Button
+              size="sm"
+              variant="outline"
+              onClick={() => {
+                if (!busy && !done.busy) void scheduleFollowUp(7, dueReminderId);
+              }}
+              aria-disabled={busy || done.busy}
             >
               Snooze
-            </button>
-          </div>
+            </Button>
+            {dueReminderId ? (
+              <Button
+                size="sm"
+                onClick={() => {
+                  if (busy) return;
+                  setFlash(null); // an older message would cover the Undo
+                  void done.complete(dueReminderId);
+                }}
+                aria-disabled={busy || done.busy}
+              >
+                Done
+              </Button>
+            ) : null}
+          </span>
         ) : null}
+      </div>
 
+      <div className={arrived ? "scroll-area reveal-stagger flex-1" : "scroll-area flex-1"}>
         {changes.length > 0 ? (
           <Section hairline={false} className="pt-3">
             <MicroLabel className="mb-1.5 flex items-center gap-1.5 !text-[var(--primary)]">
@@ -276,14 +332,23 @@ export function KnownContactView({
                 autoFocus
                 rows={4}
                 value={summaryDraft}
+                readOnly={summaryBusy}
                 onChange={(e) => setSummaryDraft(e.target.value)}
                 onKeyDown={(e) => {
-                  if (e.key === "Escape") setEditingSummary(false);
+                  if (e.key === "Escape" && !summaryChanged) setEditingSummary(false);
                 }}
                 placeholder="Who is this, and what should you remember about them?"
                 className="w-full resize-none rounded-[var(--radius)] border border-[var(--border)] bg-[var(--card)] p-2 text-[13px] leading-[18px] outline-none focus:border-[var(--ring)]"
               />
-              <div className="mt-1.5 flex justify-end">
+              <div className="mt-1.5 flex justify-end gap-2">
+                <Button
+                  size="sm"
+                  variant="ghost"
+                  onClick={() => setEditingSummary(false)}
+                  disabled={summaryBusy}
+                >
+                  Cancel
+                </Button>
                 <Button
                   size="sm"
                   onClick={() => void saveSummary()}
@@ -382,7 +447,8 @@ export function KnownContactView({
             loading={state.startersLoading}
             degraded={state.startersDegraded}
             degradedReason={state.startersDegradedReason}
-            onLog={(text) => void logNote(`Sent: ${text}`, "reach_out")}
+            onLog={(text) => logNote(`Sent: ${text}`, "reach_out")}
+            busy={busy}
           />
         </Section>
 
@@ -402,31 +468,43 @@ export function KnownContactView({
         ) : null}
       </div>
 
-      {panel === "note" ? (
-        <div className="shrink-0 border-t border-[var(--border)] px-3 py-2.5">
+      <StatusLine said={flash ?? done.said} undo={flash ? null : done.undo} />
+
+      {noteOpen ? (
+        <div className="shrink-0 border-t border-[var(--border)] px-4 py-2.5">
           <MicroLabel className="mb-1.5">Note on {firstName}</MicroLabel>
           <textarea
             autoFocus
             value={note}
             onChange={(e) => setNote(e.target.value)}
             onKeyDown={(e) => {
-              if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) {
+              if (e.key === "Enter" && (e.metaKey || e.ctrlKey) && !noteBlocked) {
                 void logNote(note);
               }
-              if (e.key === "Escape") setPanel("none");
+              if (e.key === "Escape" && !note.trim()) setPanel("none");
             }}
+            // Words added while it saves would be cleared along with the saved ones.
+            readOnly={savingNote}
             placeholder="What happened?"
             rows={3}
             className="w-full resize-none rounded-[var(--radius)] border border-[var(--border)] bg-[var(--card)] p-2 text-[13px] leading-[18px] outline-none focus:border-[var(--ring)]"
           />
           <div className="mt-1.5 flex justify-end gap-2">
-            <Button size="sm" variant="ghost" onClick={() => setPanel("none")}>
+            <Button
+              size="sm"
+              variant="ghost"
+              disabled={savingNote}
+              onClick={() => {
+                setNote("");
+                setPanel("none");
+              }}
+            >
               Cancel
             </Button>
             <Button
               size="sm"
               onClick={() => void logNote(note)}
-              disabled={busy || !note.trim()}
+              disabled={noteBlocked}
             >
               Save note
             </Button>
@@ -435,7 +513,7 @@ export function KnownContactView({
       ) : null}
 
       {panel === "followup" ? (
-        <div className="shrink-0 border-t border-[var(--border)] px-3 py-2.5">
+        <div className="shrink-0 border-t border-[var(--border)] px-4 py-2.5">
           <MicroLabel className="mb-1.5">Remind me in</MicroLabel>
           <div className="flex flex-wrap gap-1.5">
             {FOLLOW_UP_PRESETS.map((preset) => (
@@ -456,44 +534,25 @@ export function KnownContactView({
         </div>
       ) : null}
 
-      {/* Confirmation lands where the finger already is — the bar's own
-          contents swap, rather than a toast band pushing the bar down. */}
       <nav className="grid shrink-0 grid-cols-4 border-t border-[var(--border)]">
-        {flash ? (
-          <div className="col-span-4 flex items-center justify-center gap-1.5 py-3 text-[12px] text-[var(--primary)]">
-            <Check size={13} />
-            {flash}
-          </div>
-        ) : (
-          <>
-            <QuickAction
-              icon={<PenLine size={15} />}
-              label="Note"
-              active={panel === "note"}
-              onClick={() => setPanel(panel === "note" ? "none" : "note")}
-            />
-            <QuickAction
-              icon={<CalendarClock size={15} />}
-              label="Follow up"
-              active={panel === "followup"}
-              onClick={() =>
-                setPanel(panel === "followup" ? "none" : "followup")
-              }
-            />
-            <QuickAction
-              icon={<ArrowUpRight size={15} />}
-              label="Open"
-              onClick={() =>
-                chrome.tabs.create({ url: `${APP_URL}/contacts/${contact.id}` })
-              }
-            />
-            <QuickAction
-              icon={<RefreshCw size={15} />}
-              label="Refresh"
-              onClick={onChanged}
-            />
-          </>
-        )}
+        <QuickAction
+          icon={<PenLine size={15} />}
+          label="Note"
+          active={noteOpen}
+          onClick={() => setPanel(panel === "note" ? "none" : "note")}
+        />
+        <QuickAction
+          icon={<CalendarClock size={15} />}
+          label="Follow up"
+          active={panel === "followup"}
+          onClick={() => setPanel(panel === "followup" ? "none" : "followup")}
+        />
+        <QuickAction
+          icon={<ArrowUpRight size={15} />}
+          label="Open"
+          onClick={() => browser().openTab(`${APP_URL}/contacts/${contact.id}`)}
+        />
+        <QuickAction icon={<RefreshCw size={15} />} label="Refresh" onClick={() => onChanged()} />
       </nav>
     </>
   );
@@ -514,7 +573,7 @@ function QuickAction({
     <button
       onClick={onClick}
       className={cn(
-        "flex flex-col items-center gap-1 border-t-2 py-2.5 text-[10px] transition-colors",
+        "flex flex-col items-center gap-1 border-t-2 py-2.5 text-[11px] transition-colors",
         active
           ? "border-[var(--primary)] bg-[var(--accent)] text-[var(--primary)]"
           : "border-transparent text-[var(--muted-foreground)] hover:bg-[var(--accent)]"

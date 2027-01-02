@@ -3,11 +3,13 @@
  *
  * Design rules these encode, so they don't get re-decided per component:
  *
- * - Five type sizes, no more: 10px uppercase micro-label, 11px meta, 13px body,
- *   15px name, 20px Fraunces anchor.
- * - Fraunces appears exactly twice in the whole panel — the wordmark and the
- *   person's name in capture. That restraint is what makes it read as Orbit
+ * - One big thing per screen: the headline, 21px Fraunces, the page's only
+ *   `h1`. It says what matters most right now, and everything under it is quiet:
+ *   11px uppercase micro-label, 11px meta, 13px body. Nothing is under 11px.
+ * - Fraunces appears exactly twice on a screen — the band (the person's name, or
+ *   "Orbit") and the headline. That restraint is what makes it read as Orbit
  *   rather than as decoration.
+ * - Text starts 16px in, under the photo's edge in the band.
  * - A section is a hairline and a micro-label. No card chrome, no nested boxes.
  * - Three deliberate elevated surfaces, no more: a neutral reference card
  *   (starter suggestions), an actionable tinted band (the profile-diff card),
@@ -28,7 +30,7 @@
  * and live in the Next project's module graph. Intentional duplication beats
  * building a shared UI package for one consumer.
  */
-import type { ButtonHTMLAttributes, ReactNode } from "react";
+import { useState, type ButtonHTMLAttributes, type ReactNode } from "react";
 import { cn } from "@/lib/cn";
 import { initials } from "@/lib/format";
 import { companyBrandColor } from "@/lib/company-brand";
@@ -37,7 +39,7 @@ import { companyBrandColor } from "@/lib/company-brand";
 /* Type                                                                       */
 /* -------------------------------------------------------------------------- */
 
-/** 10px uppercase tracked muted — the app's `STEP 2 OF 9` / `EXTRAS` treatment. */
+/** 11px uppercase tracked muted — the app's `STEP 2 OF 9` / `EXTRAS` treatment. */
 export function MicroLabel({
   children,
   className,
@@ -48,7 +50,7 @@ export function MicroLabel({
   return (
     <h2
       className={cn(
-        "text-[10px] font-medium uppercase tracking-[0.08em] text-[var(--muted-foreground)]",
+        "text-[11px] font-medium uppercase tracking-[0.08em] text-[var(--muted-foreground)]",
         className
       )}
     >
@@ -76,21 +78,29 @@ export function Meta({
   );
 }
 
-/** One of the panel's two Fraunces moments. Use deliberately. */
-export function Anchor({
-  children,
-  className,
-}: {
-  children: ReactNode;
-  className?: string;
-}) {
+/**
+ * The one large line under the band, and the only `h1`. It can be given the
+ * focus by code, when the button that had it goes away, but never by Tab.
+ */
+export function Headline({ children }: { children: ReactNode }) {
   return (
-    <p
-      className={cn("text-[20px] leading-[1.15] text-[var(--foreground)]", className)}
-      style={{ fontFamily: "var(--font-display), Georgia, serif", fontWeight: 500 }}
+    <h1
+      tabIndex={-1}
+      className="shrink-0 px-4 pt-4 pb-3 font-heading text-[21px] leading-[1.22] font-medium text-balance [overflow-wrap:anywhere] outline-none"
     >
       {children}
-    </p>
+    </h1>
+  );
+}
+
+/** Holds a one-line headline's place. */
+export function HeadlineSkeleton() {
+  return (
+    <div aria-hidden="true" className="shrink-0 px-4 pt-4 pb-3">
+      <div className="flex h-[25.6px] items-center">
+        <Skeleton className="h-4 w-3/5" />
+      </div>
+    </div>
   );
 }
 
@@ -124,7 +134,7 @@ export function Section({
   return (
     <section
       className={cn(
-        "px-3 py-3",
+        "px-4 py-3",
         hairline && "border-t border-[var(--border)]",
         className
       )}
@@ -155,7 +165,7 @@ export function Button({
       {...props}
       className={cn(
         "inline-flex items-center justify-center gap-1.5 rounded-[var(--radius)] font-medium",
-        "transition-colors disabled:pointer-events-none disabled:opacity-50",
+        "transition-colors disabled:pointer-events-none disabled:opacity-50 aria-disabled:opacity-50",
         "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--ring)]",
         size === "sm" && "h-7 px-2.5 text-[12px]",
         size === "md" && "h-9 px-3.5 text-[13px]",
@@ -216,13 +226,15 @@ export function Avatar({
   name?: string | null;
   size?: number;
 }) {
+  // The one that failed, not that one did: the next person's photo is tried afresh.
+  const [gone, setGone] = useState<string | null>(null);
   return (
     <div
       style={{ width: size, height: size }}
       className="flex shrink-0 items-center justify-center overflow-hidden rounded-full bg-[var(--accent)] text-[var(--primary)]"
     >
-      {src ? (
-        <img src={src} alt="" className="h-full w-full object-cover" />
+      {src && src !== gone ? (
+        <img src={src} alt="" onError={() => setGone(src)} className="h-full w-full object-cover" />
       ) : (
         <span
           className="font-medium"
@@ -251,7 +263,7 @@ export function CompanyMark({
   if (!company?.trim()) return null;
   const color = companyBrandColor(company);
   return (
-    <span className={cn("inline-flex min-w-0 items-center gap-1.5", className)}>
+    <span className={cn("inline-flex max-w-full min-w-0 items-center gap-1.5", className)}>
       <span
         aria-hidden
         className="h-3 w-[3px] shrink-0 rounded-full"

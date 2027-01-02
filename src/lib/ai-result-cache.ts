@@ -27,6 +27,7 @@ export const AI_RESULT_CACHE_MAX_DAYS = 90;
 /**
  * Web research on people who are not contacts (`research.*`, `src/lib/web-research.ts`) is
  * kept this long and no longer — it is about strangers, so it is pruned early, not at 90.
+ * So are answers about a page the browser extension read (`extension.*`), for the same reason.
  */
 export const RESEARCH_CACHE_DAYS = 14;
 
@@ -299,8 +300,8 @@ export async function cachedCompleteJson(
 }
 
 /**
- * Deletes cached answers older than the longest TTL, and research on non-contacts past
- * `RESEARCH_CACHE_DAYS`. Called by the process-stalled sweep.
+ * Deletes cached answers older than the longest TTL, and research on non-contacts and the
+ * extension's answers past `RESEARCH_CACHE_DAYS`. Called by the process-stalled sweep.
  */
 export async function pruneAiResultCache(now: Date = new Date()): Promise<void> {
   const db = await getDb();
@@ -310,7 +311,7 @@ export async function pruneAiResultCache(now: Date = new Date()): Promise<void> 
       or(
         lt(aiResultCache.createdAt, new Date(now.getTime() - AI_RESULT_CACHE_MAX_DAYS * DAY_MS)),
         and(
-          like(aiResultCache.operation, "research.%"),
+          or(like(aiResultCache.operation, "research.%"), like(aiResultCache.operation, "extension.%")),
           lt(aiResultCache.createdAt, new Date(now.getTime() - RESEARCH_CACHE_DAYS * DAY_MS))
         )
       )

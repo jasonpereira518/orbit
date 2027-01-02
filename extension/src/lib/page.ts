@@ -1,4 +1,6 @@
 import type { PageContext } from "@contract";
+import { browser } from "./browser";
+import { APP_URL } from "./env";
 
 export type PageReadReason =
   | "restricted"
@@ -10,61 +12,42 @@ export type HarvestedLinkedInAvatar = { slug: string; photoUrl: string };
 
 export type PageReadResult =
   | { ok: true; page: PageContext; linkedinAvatars?: HarvestedLinkedInAvatar[] }
-  | { ok: false; reason: PageReadReason; message: string; origin?: string };
+  | { ok: false; reason: PageReadReason; message: string };
 
-/** Pages Chrome refuses to inject into. Worth naming so the panel can say why. */
+/** What to do about a tab Orbit holds no grant for. */
+const NEEDS_CLICK = "Click the Orbit icon to read this tab.";
+
+/** Pages Chrome refuses to inject into, and Orbit's own. Worth naming so the panel can say why. */
 function restrictedReason(url: string): string | null {
-  if (/^(chrome|edge|about|devtools|view-source):/i.test(url)) {
+  if (/^(chrome|chrome-extension|edge|about|devtools|view-source):/i.test(url)) {
     return "Orbit can't read browser pages.";
   }
   if (/^https:\/\/chromewebstore\.google\.com/i.test(url)) {
     return "Orbit can't read the Chrome Web Store.";
   }
   if (/^file:/i.test(url)) return "Orbit can't read local files.";
+  // Chrome would allow this one, with no click: the app's address is a standing host permission.
+  if (new URL(url).origin === new URL(APP_URL).origin) return "Orbit doesn't read its own pages.";
   return null;
-}
-
-function originOf(url: string): string | undefined {
-  try {
-    const { protocol, hostname } = new URL(url);
-    if (!/^https?:$/.test(protocol)) return undefined;
-    return `${protocol}//${hostname}/*`;
-  } catch {
-    return undefined;
-  }
 }
 
 /**
  * Read the current tab.
  *
- * Two injections rather than one: the extractor is a bundled IIFE, and a
- * bundled IIFE's completion value is not reliably what `executeScript` reports.
- * So the file parks its result on a global and a second trivial call reads it.
- * Both are milliseconds, and it removes a whole class of "works in dev, returns
- * undefined in prod" bundler dependence.
- *
  * Injection happens on demand under `activeTab` — there is no declared content
  * script, so nothing runs on any page until the user clicks the toolbar icon.
  */
 export async function readActivePage(): Promise<PageReadResult> {
-  const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
+  const tab = await browser().activeTab();
   if (!tab?.id) {
     return { ok: false, reason: "no-tab", message: "No active tab." };
   }
 
-  // An empty `url` on a real tab means we hold no permission for it.
-  //
-  // This is the side panel's central difference from a popup. `activeTab` is
-  // granted by "executing an action" — but when the action's job is to open the
-  // side panel, Chrome does not fire the action and does not grant it. So a
-  // panel opened from the toolbar can see that a tab exists and nothing more,
-  // and the only way through is an explicit host permission for the site.
+  // An empty `url` on a real tab means Orbit holds no grant for it: the user
+  // hasn't clicked the icon on this tab (or has since left the site it was
+  // clicked on), and it isn't a site they've let Orbit follow them on.
   if (!tab.url) {
-    return {
-      ok: false,
-      reason: "no-permission",
-      message: "Orbit needs your go-ahead to read this site.",
-    };
+    return { ok: false, reason: "no-permission", message: NEEDS_CLICK };
   }
 
   const restricted = restrictedReason(tab.url);
@@ -73,30 +56,7 @@ export async function readActivePage(): Promise<PageReadResult> {
   }
 
   try {
-    await chrome.scripting.executeScript({
-      target: { tabId: tab.id },
-      files: ["inject/extract.js"],
-    });
-
-    const [result] = await chrome.scripting.executeScript({
-      target: { tabId: tab.id },
-      func: () => {
-        const w = window as unknown as {
-          __orbitPageContext?: unknown;
-          __orbitLinkedinAvatars?: HarvestedLinkedInAvatar[];
-        };
-        return {
-          page: w.__orbitPageContext,
-          linkedinAvatars: Array.isArray(w.__orbitLinkedinAvatars)
-            ? w.__orbitLinkedinAvatars
-            : [],
-        };
-      },
-    });
-
-    const bundle = result?.result as
-      | { page?: PageContext | { error: string }; linkedinAvatars?: HarvestedLinkedInAvatar[] }
-      | undefined;
+    const bundle = await browser().runExtractor(tab.id);
     const value = bundle?.page;
     if (!value) {
       return {
@@ -114,14 +74,9 @@ export async function readActivePage(): Promise<PageReadResult> {
       linkedinAvatars: bundle?.linkedinAvatars ?? [],
     };
   } catch {
-    // We could see the URL but not run on it — a host permission was revoked,
-    // or this is a page Chrome protects. Offer the grant for its origin.
-    return {
-      ok: false,
-      reason: "no-permission",
-      message: "Orbit needs your go-ahead to read this site.",
-      origin: originOf(tab.url),
-    };
+    // We could see the URL but not run on it — a grant was revoked, or this is
+    // a page Chrome protects. Another click on the icon is the way back in.
+    return { ok: false, reason: "no-permission", message: NEEDS_CLICK };
   }
 }
 
@@ -134,7 +89,7 @@ export type ScannedPost = { authorProfileUrl: string; authorName: string | null;
  */
 export async function scanActivePage(): Promise<{ ok: true; posts: ScannedPost[] } | { ok: false; message: string }> {
   const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
-  if (!tab?.id || !tab.url) return { ok: false, message: "Orbit needs your go-ahead to read this site." };
+  if (!tab?.id || !tab.url) return { ok: false, message: NEEDS_CLICK };
   try {
     await chrome.scripting.executeScript({
       target: { tabId: tab.id },
@@ -160,7 +115,7 @@ export async function scanActivePage(): Promise<{ ok: true; posts: ScannedPost[]
     if ("error" in value) return { ok: false, message: value.error };
     return { ok: true, posts: value.posts };
   } catch {
-    return { ok: false, message: "Orbit needs your go-ahead to read this site." };
+    return { ok: false, message: NEEDS_CLICK };
   }
 }
 
@@ -175,7 +130,7 @@ export type HarvestConnectionsResult =
  */
 export async function harvestConnectionsStep(): Promise<HarvestConnectionsResult> {
   const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
-  if (!tab?.id || !tab.url) return { ok: false, message: "Orbit needs your go-ahead to read this site." };
+  if (!tab?.id || !tab.url) return { ok: false, message: NEEDS_CLICK };
   try {
     await chrome.scripting.executeScript({
       target: { tabId: tab.id },
@@ -209,7 +164,7 @@ export async function harvestConnectionsStep(): Promise<HarvestConnectionsResult
       scrollHeight: value.scrollHeight,
     };
   } catch {
-    return { ok: false, message: "Orbit needs your go-ahead to read this site." };
+    return { ok: false, message: NEEDS_CLICK };
   }
 }
 
@@ -238,19 +193,6 @@ export function pageSubtitle(page: PageContext): string | null {
   const company = id.company?.value;
   if (title && company) return `${title} at ${company}`;
   return title ?? company ?? null;
-}
-
-const SITE_LABELS: Record<PageContext["site"], string> = {
-  linkedin: "LinkedIn",
-  x: "X",
-  gmail: "Gmail",
-  luma: "Luma",
-  partiful: "Partiful",
-  generic: "Web",
-};
-
-export function siteLabel(page: PageContext): string {
-  return SITE_LABELS[page.site];
 }
 
 /** True when the page isn't about a specific person we can act on. */

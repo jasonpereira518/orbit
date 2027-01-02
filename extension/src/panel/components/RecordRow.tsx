@@ -82,7 +82,7 @@ function Provenance({
 
   if (hovered) {
     return (
-      <span className="truncate text-[10px] text-[var(--muted-foreground)]">
+      <span className="truncate text-[11px] text-[var(--muted-foreground)]">
         {field.origin === "user" ? "you edited this" : humanSource(field.source)}
       </span>
     );

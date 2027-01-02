@@ -57,6 +57,24 @@ export function dueDaySql(tz: string, qualified = false): SQL<string | null> {
 const INFINITE_DAY = sql.raw(`'infinity'::date`);
 const INFINITE_TS = sql.raw(`'infinity'::timestamptz`);
 
+/** The Today view opens on what is due today; what is overdue comes after it. */
+const todayRankSql = (tz: string, today: string) =>
+  sql`case when ${dueDaySql(tz)} = ${today}::date then 0 else 1 end`;
+
+/**
+ * The order of every view but Done; `todayFirst` is the Today view's. Shared with the
+ * extension's Home, so the two lists open on the same reminders. The cursor in
+ * `queryRemindersPage` compares these same keys: change them together.
+ */
+export function dueOrderSql(tz: string, today: string, todayFirst: boolean): SQL[] {
+  return [
+    ...(todayFirst ? [todayRankSql(tz, today)] : []),
+    sql`coalesce(${dueDaySql(tz)}, ${INFINITE_DAY}) asc`,
+    sql`coalesce(${reminders.dueDate}, ${INFINITE_TS}) asc`,
+    sql`${reminders.id} asc`,
+  ];
+}
+
 type ActiveCursor = { v: "a"; d: string; t: string; id: string };
 type DoneCursor = { v: "d"; c: string; id: string };
 type Cursor = ActiveCursor | DoneCursor;
@@ -185,11 +203,10 @@ export async function queryRemindersPage(
   const conds = filterConditions(userId, filters, opts.inboxId, today);
   const cursor = decodeCursor(filters.cursor, done);
   const todayFirst = !filters.listId && filters.view === "today";
-  const todayRank = sql`case when ${dueDay} = ${today}::date then 0 else 1 end`;
   const withCursor = [...conds];
   if (cursor?.v === "a") {
     withCursor.push(sql`(
-      ${todayFirst ? sql`${todayRank},` : sql.empty()}
+      ${todayFirst ? sql`${todayRankSql(filters.tz, today)},` : sql.empty()}
       coalesce(${dueDay}, ${INFINITE_DAY}),
       coalesce(${reminders.dueDate}, ${INFINITE_TS}),
       ${reminders.id}
@@ -202,12 +219,7 @@ export async function queryRemindersPage(
 
   const orderBy = done
     ? [sql`${reminders.createdAt} desc`, sql`${reminders.id} desc`]
-    : [
-        ...(todayFirst ? [todayRank] : []),
-        sql`coalesce(${dueDay}, ${INFINITE_DAY}) asc`,
-        sql`coalesce(${reminders.dueDate}, ${INFINITE_TS}) asc`,
-        sql`${reminders.id} asc`,
-      ];
+    : dueOrderSql(filters.tz, today, todayFirst);
 
   // The join serves search (contact names) and the row's contact fields in one pass.
   const contactJoin = and(eq(contacts.id, reminders.contactId), eq(contacts.userId, userId));

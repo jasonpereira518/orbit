@@ -1,8 +1,10 @@
 import type {
+  ContactSearchResponse,
   EventRosterResponse,
   ExtensionResponse,
   FollowUpRequest,
   FollowUpResponse,
+  HomeResponse,
   LogConnectionsRequest,
   LogConnectionsResponse,
   LogInteractionRequest,
@@ -11,6 +13,8 @@ import type {
   PageContext,
   ParseResponse,
   RecentEventsResponse,
+  ReminderActionRequest,
+  ReminderActionResponse,
   ResolveResponse,
   SaveActivityRequest,
   SaveActivityResponse,
@@ -87,6 +91,28 @@ async function clearInstallPending(): Promise<void> {
   }
 }
 
+/** With no network Clerk goes on trying for minutes, longer than anyone waits for an answer. */
+const TOKEN_WAIT_MS = 10_000;
+
+/** The code says "offline", but it can also be Clerk that refuses, or a server that never answers. */
+const unreachable = () => new ApiError(0, "offline", "Orbit is unreachable.");
+
+/** A call that can't get its token has not reached Orbit, and Clerk's own words for that are for developers. */
+async function tokenFrom(getToken: TokenGetter, signal?: AbortSignal): Promise<string | null> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    return await Promise.race([
+      getToken(),
+      new Promise<never>((_, tooLate) => (timer = setTimeout(tooLate, TOKEN_WAIT_MS))),
+    ]);
+  } catch {
+    signal?.throwIfAborted();
+    throw unreachable();
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 async function request<T>(
   path: string,
   init: RequestInit,
@@ -98,7 +124,7 @@ async function request<T>(
   const version = extensionVersion();
   if (version) headers.set("x-orbit-extension-version", version);
 
-  const token = await getToken();
+  const token = await tokenFrom(getToken, signal);
   if (token) headers.set("authorization", `Bearer ${token}`);
   else if (DEV_SECRET) headers.set("x-orbit-dev-secret", DEV_SECRET);
 
@@ -107,7 +133,7 @@ async function request<T>(
     res = await fetch(`${API_BASE}${path}`, { ...init, headers, signal });
   } catch (error) {
     if ((error as Error).name === "AbortError") throw error;
-    throw new ApiError(0, "offline", "Orbit is unreachable.");
+    throw unreachable();
   }
 
   let payload: ExtensionResponse<T>;
@@ -125,6 +151,35 @@ async function request<T>(
   }
   return payload.data;
 }
+
+let ticks = 0;
+/** Later than every tick before it. A count, not a time, since two moments can share a time. */
+export const tick = () => ++ticks;
+
+/**
+ * An answer, and the `tick` it was asked for at. One asked for before something was
+ * changed from here may not know about the change (see `useDone`).
+ */
+export type Asked<T> = T & { askedAt: number };
+
+async function stamped<T>(ask: () => Promise<T>): Promise<Asked<T>> {
+  const askedAt = tick();
+  return { ...(await ask()), askedAt };
+}
+
+/** What follows "?" or "#" in the address the tab shows can be a token, and the server has no use for it. */
+const withoutQuery = (page: PageContext): PageContext => ({ ...page, sourceUrl: page.sourceUrl.replace(/[?#].*/s, "") });
+
+/**
+ * The names an adapter listed (an event's guests, your connections, LinkedIn's people search) stay
+ * in the browser. Only Save on a guest list sends them, and Log the ticked ones. A list on any
+ * other page is part of `text`, and goes with it.
+ */
+const withoutLists = (page: PageContext): PageContext => ({
+  ...withoutQuery(page),
+  roster: undefined,
+  candidates: undefined,
+});
 
 export function createApi(getToken: TokenGetter) {
   const post = <T>(path: string, body: unknown, signal?: AbortSignal) =>
@@ -144,14 +199,21 @@ export function createApi(getToken: TokenGetter) {
       return me;
     },
 
-    resolve: (page: PageContext, signal?: AbortSignal) =>
-      post<ResolveResponse>("/resolve", { page }, signal),
+    /**
+     * `contactId` is who the panel already knows this page to be about, if it does. The lookup
+     * goes by address and name, so the page's text stays here.
+     */
+    resolve: (page: PageContext, { contactId, signal }: { contactId?: string; signal?: AbortSignal } = {}) =>
+      stamped(() => {
+        const text = { blob: "", truncated: false, charCount: 0, fromSelection: false };
+        return post<ResolveResponse>("/resolve", { page: { ...withoutLists(page), text }, contactId }, signal);
+      }),
 
     parseProfile: (page: PageContext, signal?: AbortSignal) =>
-      post<ParseResponse>("/parse", { page }, signal),
+      post<ParseResponse>("/parse", { page: withoutLists(page) }, signal),
 
     saveEventRoster: (page: PageContext, signal?: AbortSignal) =>
-      post<EventRosterResponse>("/event-roster", { page }, signal),
+      post<EventRosterResponse>("/event-roster", { page: withoutQuery(page) }, signal),
 
     recentEvents: (signal?: AbortSignal) =>
       request<RecentEventsResponse>("/events", { method: "GET" }, getToken, signal),
@@ -160,10 +222,10 @@ export function createApi(getToken: TokenGetter) {
       post<LogConnectionsResponse>("/log-connections", body, signal),
 
     starters: (body: StartersRequest, signal?: AbortSignal) =>
-      post<StartersResponse>("/starters", body, signal),
+      post<StartersResponse>("/starters", { ...body, page: withoutLists(body.page) }, signal),
 
     saveContact: (body: SaveContactRequest, signal?: AbortSignal) =>
-      post<SaveContactResponse>("/contacts", body, signal),
+      stamped(() => post<SaveContactResponse>("/contacts", { ...body, page: withoutLists(body.page) }, signal)),
 
     logInteraction: (body: LogInteractionRequest, signal?: AbortSignal) =>
       post<LogInteractionResponse>("/interactions", body, signal),
@@ -194,8 +256,23 @@ export function createApi(getToken: TokenGetter) {
         signal
       ),
 
-    // GET /contacts?q= exists server-side but has no client here yet: it is
-    // the seam for a future "link this page to an existing contact" flow.
+    /** What Home shows. `tz` decides which reminders count as due today. */
+    home: (tz: string, signal?: AbortSignal) =>
+      stamped(() =>
+        request<HomeResponse>(`/home?tz=${encodeURIComponent(tz)}`, { method: "GET" }, getToken, signal)
+      ),
+
+    /** Mark a reminder done, or take that back with what it returned. */
+    reminder: (body: ReminderActionRequest, signal?: AbortSignal) =>
+      post<ReminderActionResponse>("/reminders", body, signal),
+
+    searchContacts: (q: string, signal?: AbortSignal) =>
+      request<ContactSearchResponse>(
+        `/contacts?q=${encodeURIComponent(q)}`,
+        { method: "GET" },
+        getToken,
+        signal
+      ),
   };
 }
 

@@ -1,6 +1,6 @@
 {
   "name": "orbit-extension",
-  "version": "1.2.0",
+  "version": "1.3.0",
   "private": true,
   "type": "module",
   "description": "Orbit browser extension — see who you already know on the pages you're reading.",
@@ -9,7 +9,10 @@
     "build": "npm run check:tokens && npm run build:inject && vite build",
     "build:inject": "vite build --config vite.inject.config.ts",
     "typecheck": "tsc --noEmit",
-    "lint": "eslint src",
+    "test": "vitest run",
+    "build:e2e": "npm run build:inject && VITE_ORBIT_APP_URL=http://127.0.0.1:9 VITE_CLERK_PUBLISHABLE_KEY= vite build --mode e2e --outDir dist-e2e",
+    "e2e": "npm run build:e2e && node e2e/permissions.e2e.mjs",
+    "lint": "eslint src dev test e2e",
     "check:tokens": "node scripts/tokens.mjs check",
     "zip": "npm run build && node scripts/zip.mjs",
     "tokens:sync": "node scripts/tokens.mjs sync",
@@ -32,9 +35,11 @@
     "@types/react-dom": "^19.2.4",
     "@vitejs/plugin-react": "^5.1.1",
     "eslint": "^9.39.1",
+    "happy-dom": "^20.14.6",
     "typescript": "^5",
     "typescript-eslint": "^8.48.1",
-    "vite": "^7.3.8"
+    "vite": "^7.3.8",
+    "vitest": "^5.1.2"
   },
   "overrides": {
     "viem": {

@@ -11,9 +11,10 @@
  */
 import { useState } from "react";
 import { Loader2, Plus, UserCheck, Zap } from "lucide-react";
-import type { MatchCandidate, PageContext } from "@contract";
-import type { OrbitApi } from "@/lib/api";
+import type { MatchCandidate, PageContext, SaveContactResponse } from "@contract";
+import type { Asked, OrbitApi } from "@/lib/api";
 import { ApiError } from "@/lib/api";
+import { browser } from "@/lib/browser";
 import { APP_URL } from "@/lib/env";
 import { RecordRow, humanSource, type RecordField } from "../components/RecordRow";
 import { StarterList } from "../components/StarterList";
@@ -45,7 +46,7 @@ export function CaptureView({
   page: PageContext;
   state: PanelState;
   api: OrbitApi;
-  onSaved: (contactId: string) => void;
+  onSaved: (saved: Asked<SaveContactResponse>) => void;
   onDirtyChange?: (dirty: boolean) => void;
 }) {
   const draft = useRecordDraft(
@@ -55,6 +56,11 @@ export function CaptureView({
   );
   const [hovered, setHovered] = useState<RecordField | null>(null);
   const [busy, setBusy] = useState(false);
+  // From the click until the person is on screen. What is sent is the form as it
+  // was at the click, so anything typed after it would be lost.
+  const saving = busy || state.settling;
+  // They were, from an earlier read of this page: adding them again would make a second contact.
+  const alreadyAdded = Boolean(state.added);
   const [error, setError] = useState<string | null>(null);
   const [duplicates, setDuplicates] = useState<MatchCandidate[] | null>(null);
 
@@ -103,7 +109,7 @@ export function CaptureView({
             ? { inDays: draft.followUpDays }
             : undefined,
       });
-      onSaved(result.contact.id);
+      onSaved(result);
     } catch (err) {
       const apiError = err as ApiError;
       // A duplicate is a discovery, not a failure — surface the match(es) the
@@ -121,7 +127,8 @@ export function CaptureView({
 
   return (
     <>
-      <div className="scroll-area flex-1">
+      {/* From the first keystroke: a row hands its value over only once the cursor leaves it. */}
+      <div className="scroll-area flex-1" inert={saving} onInput={() => onDirtyChange?.(true)}>
         <Section title="Orbit will save" hairline={false}>
           <div
             className="mt-0.5"
@@ -132,10 +139,7 @@ export function CaptureView({
                 key={field.key}
                 field={field}
                 autoFocus={draft.focusKey === field.key}
-                onChange={(value) => {
-                  draft.setField(field.key, value);
-                  onDirtyChange?.(true);
-                }}
+                onChange={(value) => draft.setField(field.key, value)}
                 onHover={setHovered}
               />
             ))}
@@ -156,7 +160,7 @@ export function CaptureView({
             </div>
           ) : null}
 
-          <p className="mt-3 flex items-center gap-1.5 text-[10px] text-[var(--muted-foreground)]">
+          <p className="mt-3 flex items-center gap-1.5 text-[11px] text-[var(--muted-foreground)]">
             <Zap size={10} className="shrink-0" />
             <span className="truncate">{provenanceLine}</span>
           </p>
@@ -166,10 +170,7 @@ export function CaptureView({
           <textarea
             rows={2}
             value={draft.howMet}
-            onChange={(e) => {
-              draft.setHowMet(e.target.value);
-              onDirtyChange?.(true);
-            }}
+            onChange={(e) => draft.setHowMet(e.target.value)}
             placeholder="Where does this person fit?"
             className="w-full resize-none rounded-[var(--radius)] border border-[var(--border)] bg-[var(--card)] px-2 py-1.5 text-[13px] leading-[18px] outline-none focus:border-[var(--ring)]"
           />
@@ -232,7 +233,7 @@ export function CaptureView({
       </div>
 
       {error ? (
-        <div className="border-t border-[var(--border)] bg-[var(--accent)] px-3 py-2">
+        <div className="border-t border-[var(--border)] bg-[var(--accent)] px-4 py-2">
           <p className="flex items-center gap-1.5 text-[11px] text-[var(--foreground)]">
             {duplicates ? (
               <UserCheck size={11} className="shrink-0 text-[var(--muted-foreground)]" />
@@ -246,7 +247,7 @@ export function CaptureView({
                   <CandidateRow
                     candidate={candidate}
                     onPick={(c) =>
-                      chrome.tabs.create({ url: `${APP_URL}/contacts/${c.id}` })
+                      browser().openTab(`${APP_URL}/contacts/${c.id}`)
                     }
                   />
                 </li>
@@ -256,7 +257,8 @@ export function CaptureView({
           {error.startsWith("Orbit already has") ? (
             <button
               onClick={() => void save(true)}
-              className="mt-1.5 text-[11px] text-[var(--primary)] underline-offset-2 hover:underline"
+              disabled={alreadyAdded}
+              className="mt-1.5 text-[11px] text-[var(--primary)] underline-offset-2 hover:underline disabled:opacity-50"
             >
               Add anyway
             </button>
@@ -264,18 +266,18 @@ export function CaptureView({
         </div>
       ) : null}
 
-      <div className="border-t border-[var(--border)] p-2.5">
+      <div className="border-t border-[var(--border)] px-4 py-2.5">
         <Button
           size="lg"
           onClick={() => void save(false)}
-          disabled={busy}
+          disabled={saving || alreadyAdded}
         >
-          {busy ? (
+          {saving ? (
             <Loader2 size={15} className="animate-spin" />
           ) : (
             <Plus size={15} />
           )}
-          {busy
+          {saving
             ? `Adding${firstName ? ` ${firstName}` : ""}…`
             : firstName
               ? `Add ${firstName} to your orbit`

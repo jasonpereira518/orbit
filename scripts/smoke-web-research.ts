@@ -379,7 +379,7 @@ async function main() {
   // --- briefs are pruned at RESEARCH_CACHE_DAYS; other cached answers are not -------
   const old = new Date(Date.now() - (RESEARCH_CACHE_DAYS + 1) * 86_400_000);
   await db.update(aiResultCache).set({ createdAt: old }).where(eq(aiResultCache.userId, USER));
-  await db.insert(aiResultCache).values({ userId: USER, operation: "extension.parse", inputHash: "x".repeat(64), result: { v: 1 }, createdAt: old });
+  await db.insert(aiResultCache).values({ userId: USER, operation: "followup.draft", inputHash: "x".repeat(64), result: { v: 1 }, createdAt: old });
   await pruneAiResultCache();
   const left = await db
     .select({ operation: aiResultCache.operation })
@@ -387,7 +387,7 @@ async function main() {
     .where(and(eq(aiResultCache.userId, USER)));
   check(
     "old research is pruned while other cached answers keep their 90 days",
-    left.length === 1 && left[0]!.operation === "extension.parse",
+    left.length === 1 && left[0]!.operation === "followup.draft",
   );
   check("an expired brief can no longer be saved", (await saveResearchedPersonForUser(USER, res.key, OPTS)) === null);
 

@@ -1,20 +1,21 @@
 /**
  * Package dist/ for the Chrome Web Store.
  *
- *   npm run zip                        every upload after the first
- *   npm run zip -- --first-upload      the one that creates the store item
+ *   npm run zip                        every upload, the first one too
+ *   npm run zip -- --first-upload      can't be used: it needs key.pem, which is lost
  *
  * The store REJECTS a manifest carrying `key` ("The key field is not allowed
- * in the manifest file"), yet the key is what pins the extension ID that Clerk,
- * EXTENSION_ORIGIN and NEXT_PUBLIC_EXTENSION_ID all trust. So dist/ keeps the
- * key (an unpacked load gets the real ID) and the zip drops it. The first
- * upload additionally carries key.pem at the zip root, which is how the store
- * adopts that key — and so that ID — for the new item. After that the store
- * holds the key and key.pem must never be uploaded again.
+ * in the manifest file"), yet the key is what pins the extension ID that Clerk
+ * and EXTENSION_ORIGIN trust. So dist/ keeps the key (an unpacked load gets a
+ * fixed ID) and the zip drops it.
  *
- * Verify the ID the dashboard shows after the first upload
- * (docs/release-checklist.md): if it isn't the pinned one, stop and follow the
- * checklist before publishing.
+ * --first-upload puts key.pem at the zip root, which is how the store adopts
+ * that key, and so that ID, for a new item. key.pem is the private half of
+ * VITE_EXTENSION_KEY. With it lost, the store makes its own key for the item
+ * and gives it a new ID. The README ("Pinning the extension ID") lists what
+ * must follow that ID before anyone is sent to the store version.
+ *
+ * Before any upload, go through docs/release-check.md.
  */
 import { execFileSync } from "node:child_process";
 import {
@@ -55,8 +56,8 @@ if (/localhost|127\.0\.0\.1/.test(manifest)) {
   process.exit(1);
 }
 
-// Unpinned, the store would assign a different ID from the one Clerk and the
-// app's EXTENSION_ORIGIN / NEXT_PUBLIC_EXTENSION_ID trust.
+// Unpinned, a copy loaded by hand from this dist/ would get an ID that Clerk and
+// the app's EXTENSION_ORIGIN don't trust.
 if (!parsed.key) {
   console.error("dist/manifest.json has no `key` — VITE_EXTENSION_KEY was not set, so the ID isn't pinned.");
   process.exit(1);

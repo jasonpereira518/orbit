@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { Users } from "lucide-react";
 import type { PageContext } from "@contract";
+import { browser } from "@/lib/browser";
 import { APP_URL } from "@/lib/env";
 import type { OrbitApi } from "@/lib/api";
 import { Notice } from "../components/Notice";
@@ -40,7 +41,7 @@ export function EventRosterView({ page, api }: { page: PageContext; api: OrbitAp
   };
 
   return (
-    <div className="scroll-area flex-1 space-y-3 px-3 py-3">
+    <div className="scroll-area flex-1 space-y-3 px-4 pb-3">
       <div>
         <MicroLabel>Guest list · {site}</MicroLabel>
         <p className="mt-1 text-[14px] font-medium leading-snug">{roster.title || "This event"}</p>
@@ -56,7 +57,7 @@ export function EventRosterView({ page, api }: { page: PageContext; api: OrbitAp
             Saved {state.saved} {state.saved === 1 ? "guest" : "guests"} to the event. Nobody was added to your
             contacts — pick who to add on the event page.
           </Meta>
-          <Button onClick={() => chrome.tabs.create({ url: `${APP_URL}/events/${state.eventId}` })}>
+          <Button onClick={() => browser().openTab(`${APP_URL}/events/${state.eventId}`)}>
             Open in Orbit
           </Button>
         </div>
@@ -68,7 +69,7 @@ export function EventRosterView({ page, api }: { page: PageContext; api: OrbitAp
           {state.kind === "error" ? (
             <Meta className="text-[var(--destructive)]">{state.message}</Meta>
           ) : (
-            <Meta>Names only — Orbit doesn&apos;t add anyone to your contacts.</Meta>
+            <Meta>Names and profile links only — Orbit doesn&apos;t add anyone to your contacts.</Meta>
           )}
         </div>
       )}

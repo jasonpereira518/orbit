@@ -3,95 +3,100 @@
  *
  * Chrome refuses browser automation on chrome-extension:// URLs, so the only
  * way to look at the panel has been to install it and squint. That is how a
- * completely unstyled build reached the user twice. This renders the *real*
- * components against fixtures on localhost, where it can be screenshotted and
- * iterated on — and it's also the only practical way to see the states that
- * are hard to produce on demand, like a sparse contact or a failed save.
+ * completely unstyled build reached the user twice. This runs the *real*
+ * <App/> beside a pretend tab and server on localhost, where it can be
+ * screenshotted and iterated on — and it's also the only practical way to see
+ * the states that are hard to produce on demand, like a sparse contact or a
+ * failed save.
  *
- * Fixtures only. No component is forked for the harness; if it looks right
- * here it looks right in the panel.
+ * Fixtures only, and nobody in them is real. Nothing is forked for the harness;
+ * if it looks right here it looks right in the panel.
+ *
+ * The page lists every state. `?state=known` is one of them alone, filling the
+ * window as the panel would; add `&dark` for the dark theme.
  */
 import { StrictMode, useState } from "react";
 import { createRoot } from "react-dom/client";
-import { CircleAlert, UserX, WifiOff } from "lucide-react";
 import type {
   ContactSnapshot,
   ConversationStarter,
+  EventRoster,
+  HomeResponse,
   MatchCandidate,
   MeResponse,
+  PageCandidate,
   PageContext,
+  ResolveResponse,
+  SaveContactResponse,
 } from "@contract";
-
-/* The panel calls a handful of chrome.* APIs. Stub them before the components
- * are imported so a plain page can render them. */
-type ChromeStub = {
-  tabs: { create: (o: unknown) => void };
-  permissions: {
-    getAll: () => Promise<{ origins: string[] }>;
-    request: () => Promise<boolean>;
-    remove: () => Promise<boolean>;
-  };
-};
-(globalThis as unknown as { chrome: ChromeStub }).chrome = {
-  tabs: { create: (o) => console.log("tabs.create", o) },
-  permissions: {
-    getAll: async () => ({ origins: ["https://*.linkedin.com/*"] }),
-    request: async () => true,
-    remove: async () => true,
-  },
-};
-
-// Deliberately NOT importing App: it reaches usePanel -> Clerk, which throws
-// outside a real extension. Every view below is imported directly instead.
-const { Notice } = await import("@/panel/components/Notice");
-const { IdentityZone, PanelHeader, VerdictZone, VerdictSkeleton } = await import(
-  "@/panel/components/chassis"
-);
-const { OrbitGlyph } = await import("@/panel/components/orbit");
-const { Button, Meta, Skeleton } = await import("@/panel/components/ui");
-const { CaptureView } = await import("@/panel/views/CaptureView");
-const { KnownContactView } = await import("@/panel/views/KnownContactView");
-const { AmbiguousView } = await import("@/panel/views/AmbiguousView");
-const { GrantAccessView } = await import("@/panel/views/GrantAccessView");
+import { installBrowser } from "@/lib/browser";
+import { App } from "@/panel/App";
+import { createFakeBrowser } from "./fake-browser";
 import "@/styles/panel.css";
 
 /* -------------------------------------------------------------------------- */
-/* Fixtures                                                                   */
+/* People                                                                     */
 /* -------------------------------------------------------------------------- */
 
-const f = (value: string | null, source = "h1", confidence: "high" | "medium" | "low" = "high") =>
-  value ? { value, source, confidence } : null;
+/** A drawn stand-in for a photo. */
+const face = (back: string, skin: string, hair: string, shirt: string) =>
+  `data:image/svg+xml,${encodeURIComponent(
+    `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 76 76"><path fill="${back}" d="M0 0h76v76H0z"/><circle cx="38" cy="29" r="20" fill="${hair}"/><path fill="${shirt}" d="M10 76c2-17 14-22 28-22s26 5 28 22z"/><path fill="${skin}" d="M32 44h12v12a6 6 0 0 1-12 0z"/><circle cx="38" cy="34" r="14" fill="${skin}"/><path d="M33 40q5 4 10 0" fill="none" stroke="#2b1a14" stroke-width="1.6" stroke-linecap="round"/><circle cx="33" cy="33" r="1.5" fill="#2b1a14"/><circle cx="43" cy="33" r="1.5" fill="#2b1a14"/></svg>`
+  )}`;
 
-function page(over: Partial<Record<string, string | null>> = {}): PageContext {
-  // `??` would swallow an explicit null, which is exactly what the thin-page
-  // fixture needs to express. Presence of the key is the signal.
-  const pick = (key: string, fallback: string | null) =>
-    key in over ? (over[key] ?? null) : fallback;
-  const url = pick("url", "https://www.linkedin.com/in/amara-osei")!;
+const AMARA_FACE = face("#e6c89c", "#7d4a2d", "#1d120d", "#1f5f5b");
+const LUIS_FACE = face("#c9dccb", "#c98d62", "#1c1614", "#2b5487");
+const PRIYA_FACE = face("#e8cad1", "#a86f4a", "#1a1212", "#8b3a55");
+const BEN_FACE = face("#bcd0de", "#e8b48f", "#7b4a24", "#33465b");
+const HANA_FACE = face("#cfe3da", "#eec39c", "#17130f", "#2f6f5b");
+
+const DAY = 864e5;
+const ago = (days: number) => new Date(Date.now() - days * DAY).toISOString();
+const LONG = "Maximiliana Featherstonehaugh-Oyelaran";
+
+type Read = { name: string | null; title?: string; company?: string; photo?: string };
+const f = (value: string | null | undefined) =>
+  value ? { value, source: "headline", confidence: "medium" as const } : null;
+
+/** What the extractor hands over for a page. */
+function pageOf(person: Read | null, url: string, over: Partial<PageContext> = {}): PageContext {
   return {
     schemaVersion: 1,
     site: "linkedin",
     adapterVersion: "linkedin-1",
-    kind: "person",
+    kind: person ? "person" : "unknown",
     url,
     sourceUrl: url,
     capturedAt: new Date().toISOString(),
     identity: {
-      name: f(pick("name", "Amara Osei")),
-      headline: f(pick("headline", "VP Engineering at Stripe"), "document.title", "medium"),
-      title: f(pick("title", "VP Engineering"), "headline", "medium"),
-      company: f(pick("company", "Stripe"), "headline", "medium"),
-      location: f(pick("location", "San Francisco"), "top-card", "low"),
+      name: f(person?.name),
+      headline: null,
+      title: f(person?.title),
+      company: f(person?.company),
+      location: null,
       school: null,
       email: null,
-      handle: f("amara-osei", "url"),
-      profileUrl: f(url, "url"),
-      photoUrl: null,
+      handle: null,
+      profileUrl: person ? f(url) : null,
+      photoUrl: f(person?.photo),
     },
     text: { blob: "profile text", truncated: false, charCount: 12, fromSelection: false },
     warnings: [],
+    ...over,
   };
 }
+
+const profile = "https://www.linkedin.com/in/someone";
+const amara = pageOf(
+  { name: "Amara Osei", title: "VP Engineering", company: "Stripe", photo: AMARA_FACE },
+  profile
+);
+const luis = pageOf({ name: "Luis Marte", title: "Partnerships", company: "Plaid", photo: LUIS_FACE }, profile);
+const long = pageOf(
+  { name: LONG, title: "Principal Distributed Systems Engineer", company: "Pemberton & Associates Holdings" },
+  profile
+);
+const news = pageOf(null, "https://example.com/news", { site: "generic" });
 
 const starters: ConversationStarter[] = [
   {
@@ -103,430 +108,425 @@ const starters: ConversationStarter[] = [
   },
   {
     id: "a1",
-    text: "Congrats on the move to Stripe — how's the VP Engineering role treating you?",
+    text: "Congrats on the move to Stripe. How's the VP Engineering role treating you?",
     kind: "congrats",
     basis: "Their profile now says VP Engineering at Stripe",
     source: "ai",
   },
 ];
 
-function contact(over: Partial<ContactSnapshot> = {}): ContactSnapshot {
-  return {
-    id: "c1",
-    fullName: "Amara Osei",
-    preferredName: null,
-    company: "Stripe",
-    title: "VP Engineering",
-    location: "San Francisco",
-    linkedinUrl: "https://www.linkedin.com/in/amara-osei",
+const contact = (over: Partial<ContactSnapshot> = {}): ContactSnapshot => ({
+  id: "c1",
+  fullName: "Amara Osei",
+  preferredName: null,
+  company: "Stripe",
+  title: "VP Engineering",
+  location: "San Francisco",
+  linkedinUrl: profile,
+  xHandle: null,
+  photoUrl: null,
+  relationshipScore: 4,
+  priorityLevel: 1,
+  closeness: 0.72,
+  closenessTier: "inner",
+  lastInteractionAt: ago(150),
+  daysSinceLastInteraction: 150,
+  nextFollowUpAt: null,
+  followUpStatus: "none",
+  isFollowUpOverdue: false,
+  tags: ["payments"],
+  keyFacts: ["Rebuilding their billing stack", "Runs a payments newsletter"],
+  sharedInterests: ["Distributed systems"],
+  opportunities: ["Could intro to the infra team"],
+  openActionItems: ["Send the intro to Priya on design"],
+  aiSummary: "Runs payments engineering. You met in Berlin, over a billing migration.",
+  notesPreview: null,
+  recentInteractions: [
+    {
+      id: "i1",
+      interactionType: "meeting",
+      interactionDate: ago(150),
+      summary: "Coffee in Berlin. Walked through their billing migration and the vendor lock-in problem.",
+    },
+  ],
+  openReminders: [],
+  ...over,
+});
+const DUE = ago(21);
+const overdue = contact({
+  isFollowUpOverdue: true,
+  nextFollowUpAt: DUE,
+  openReminders: [{ id: "r1", title: "Follow up", dueDate: DUE }],
+});
+/** The common one: imported, and nothing logged since. */
+const sparse = contact({
+  closenessTier: "outer",
+  lastInteractionAt: null,
+  daysSinceLastInteraction: null,
+  keyFacts: [],
+  sharedInterests: [],
+  opportunities: [],
+  openActionItems: [],
+  aiSummary: null,
+  recentInteractions: [],
+});
+
+/* -------------------------------------------------------------------------- */
+/* The pretend server                                                         */
+/* -------------------------------------------------------------------------- */
+
+type Api = Record<string, (body: never) => unknown>;
+const offline = () => {
+  throw new TypeError("Failed to fetch");
+};
+const never = () => new Promise(() => {});
+
+const resolved = (over: Partial<ResolveResponse> = {}): ResolveResponse => ({
+  status: "none",
+  contact: null,
+  candidates: [],
+  suggested: {
+    fullName: null,
+    firstName: null,
+    lastName: null,
+    company: null,
+    title: null,
+    location: null,
+    school: null,
+    email: null,
+    linkedinUrl: null,
     xHandle: null,
+    website: null,
     photoUrl: null,
-    relationshipScore: 4,
-    priorityLevel: 1,
-    closeness: 0.72,
-    closenessTier: "inner",
-    lastInteractionAt: new Date(Date.now() - 150 * 864e5).toISOString(),
-    daysSinceLastInteraction: 150,
-    nextFollowUpAt: null,
-    followUpStatus: "none",
-    isFollowUpOverdue: false,
-    tags: ["payments"],
-    keyFacts: ["Rebuilding their billing stack", "Runs a payments newsletter"],
-    sharedInterests: ["Distributed systems"],
-    opportunities: ["Could intro to the infra team"],
-    openActionItems: ["Send the intro to Priya on design"],
-    aiSummary: null,
-    notesPreview: null,
-    recentInteractions: [
-      {
-        id: "i1",
-        interactionType: "meeting",
-        interactionDate: new Date(Date.now() - 150 * 864e5).toISOString(),
-        summary:
-          "Coffee in Berlin. Walked through their billing migration and the vendor lock-in problem. Said they'd share the RFC once written.",
-      },
-    ],
-    openReminders: [],
-    ...over,
-  };
-}
+    tagNames: [],
+    howMet: "Found on LinkedIn",
+  },
+  changes: [],
+  startersSeed: [],
+  ...over,
+});
+const knows = (who: ContactSnapshot, over: Partial<ResolveResponse> = {}): Api => ({
+  "POST /resolve": () => resolved({ status: "confident", contact: who, startersSeed: starters, ...over }),
+});
 
 const candidates: MatchCandidate[] = [
-  {
-    id: "c1",
-    fullName: "Amara Osei",
-    company: "Stripe",
-    title: "Senior Engineer",
-    reason: "Same name + company",
-    confidence: 0.9,
-  },
-  {
-    id: "c2",
-    fullName: "A. Osei",
-    company: "Stripe",
-    title: "Product Manager",
-    reason: "Same company",
-    confidence: 0.6,
-  },
+  { id: "c1", fullName: "Amara Osei", company: "Stripe", title: "Senior Engineer", reason: "Same name + company", confidence: 0.9 },
+  { id: "c2", fullName: "A. Osei", company: "Stripe", title: "Product Manager", reason: "Same company", confidence: 0.6 },
 ];
 
-/** One of the contact's own posts, open on its own page. */
-const postBody =
-  "We just moved all of Stripe's invoicing onto the new billing stack. Six months, zero downtime, and one very long migration RFC.";
-function postPage(): PageContext {
-  const base = page();
-  return {
-    ...base,
-    kind: "post",
-    sourceUrl: "https://www.linkedin.com/feed/update/urn:li:activity:7300000000000000000/",
-    text: {
-      blob: `Amara Osei\nVP Engineering at Stripe\n${postBody}\n128 reactions`,
-      truncated: false,
-      charCount: postBody.length + 50,
-      fromSelection: false,
-      postBody,
-    },
-  };
-}
-
-/** Signed in, with "Save LinkedIn posts from the extension" on in Radar's settings. */
-const meCaptureOn: MeResponse = {
+const me: MeResponse = {
   contractVersion: 1,
-  user: { name: null, email: null, imageUrl: null },
-  capabilities: {
-    hasAiKey: true,
-    hasApolloKey: false,
-    aiProvider: "gemini",
-    radarCaptureLinkedinActivity: true,
-  },
+  user: { name: "Test Person", email: "test@example.com", imageUrl: null },
+  capabilities: { hasAiKey: true, hasApolloKey: false, aiProvider: "gemini", radarCaptureLinkedinActivity: true },
   stats: { contactCount: 412, dueFollowUpCount: 3 },
+  plan: { id: "orbit", label: "Orbit Pro", paid: true },
+};
+const outdated: Api = { "GET /me": () => ({ ...me, contractVersion: 99 }) };
+
+const found = (id: string, fullName: string, title: string, company: string, photoUrl: string | null) => ({
+  id,
+  fullName,
+  title,
+  company,
+  photoUrl,
+});
+const home: HomeResponse = {
+  today: new Date().toISOString().slice(0, 10),
+  dueReminders: [
+    { id: "r1", title: "Follow up about the payments RFC", dueDate: DUE, overdue: true, contact: { id: "c1", fullName: "Amara Osei", photoUrl: null } },
+    { id: "r2", title: "Send the deck", dueDate: ago(2), overdue: true, contact: { id: "c3", fullName: "Priya Nair", photoUrl: null } },
+    { id: "r3", title: "Book the venue", dueDate: ago(0), overdue: false, contact: null },
+  ],
+  dueReminderTotal: 3,
+  recentContacts: [
+    found("c1", "Amara Osei", "VP Engineering", "Stripe", AMARA_FACE),
+    found("c3", "Priya Nair", "Design Lead", "Linear", PRIYA_FACE),
+    found("c4", "Ben Adeyemi", "Data Engineer", "Ramp", BEN_FACE),
+    found("c5", "Hana Kim", "Founder", "Mercury", HANA_FACE),
+    found("c6", LONG, "Principal Distributed Systems Engineer", "Pemberton & Associates Holdings", null),
+  ],
+};
+const atHome = (over: Partial<HomeResponse>): Api => ({ "GET /home": () => ({ ...home, ...over }) });
+
+const SERVER: Api = {
+  "GET /me": () => me,
+  "GET /home": () => home,
+  "GET /contacts": () => ({ results: home.recentContacts }),
+  "GET /events": () => ({ events: [{ id: "e1", title: "Payments meetup", startsAt: ago(1) }, { id: "e2", title: "Demo night", startsAt: ago(8) }] }),
+  "POST /resolve": () => resolved({ startersSeed: [starters[1]] }),
+  "POST /starters": () => ({ mode: "reconnect", starters, degraded: false }),
+  "POST /interactions": () => ({ interaction: { id: "i2", interactionDate: null }, contact: { id: "c1", lastInteractionAt: null, nextFollowUpAt: null }, warnings: [] }),
+  "POST /follow-ups": () => ({ contactId: "c1", nextFollowUpAt: null, reminderId: null }),
+  "POST /contacts": () => ({ contact: { ...sparse, fullName: "Luis Marte" }, created: true, warnings: [] }),
+  "POST /reminders": (body: { reminderId?: string }) => ({
+    reminderId: body.reminderId ?? "r1",
+    completion: body.reminderId ? { reminderId: body.reminderId, previousStatus: "pending", closedActionItemIds: [], clearedFollowUp: null } : null,
+    restored: !body.reminderId,
+  }),
 };
 
-// eslint-disable-next-line @typescript-eslint/no-explicit-any
-const api: any = new Proxy(
-  {},
-  { get: () => async () => ({ contact: contact(), created: true, warnings: [] }) }
-);
-
-function panelState(over: Record<string, unknown> = {}) {
-  return {
-    phase: "ready",
-    page: page(),
-    pageError: null,
-    me: null,
-    resolved: {
-      status: "none",
-      contact: null,
-      candidates: [],
-      suggested: {
-        fullName: "Amara Osei",
-        firstName: "Amara",
-        lastName: "Osei",
-        company: "Stripe",
-        title: "VP Engineering",
-        location: "San Francisco",
-        school: null,
-        email: null,
-        linkedinUrl: "https://www.linkedin.com/in/amara-osei",
-        xHandle: null,
-        website: null,
-        photoUrl: null,
-        tagNames: ["linkedin"],
-        howMet: "Found on LinkedIn",
-      },
-      changes: [],
-      startersSeed: starters,
-    },
-    resolving: false,
-    starters,
-    startersLoading: false,
-    startersDegraded: false,
-    error: null,
-    pendingUrl: null,
-    pendingOrigin: null,
-    ...over,
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  } as any;
-}
-
 /* -------------------------------------------------------------------------- */
-/* Harness                                                                    */
+/* States                                                                     */
 /* -------------------------------------------------------------------------- */
 
-function Frame({
-  label,
-  note,
-  children,
-}: {
+type Step = string | { type: string; into: string } | { answer: Api } | "icon";
+type State = {
   label: string;
-  note?: string;
-  children: React.ReactNode;
-}) {
-  return (
-    <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
-      <div style={{ fontSize: 12, fontWeight: 600, fontFamily: "system-ui" }}>
-        {label}
-        {note ? (
-          <span style={{ fontWeight: 400, opacity: 0.55 }}> — {note}</span>
-        ) : null}
-      </div>
-      <div
-        style={{
-          width: 400,
-          height: 660,
-          border: "1px solid rgba(128,128,128,.35)",
-          borderRadius: 10,
-          overflow: "hidden",
-          display: "flex",
-          flexDirection: "column",
-          background: "var(--background)",
-          color: "var(--foreground)",
-        }}
-      >
-        {children}
-      </div>
-    </div>
-  );
-}
+  /** Null is a tab nobody clicked the icon on; a string is a page Chrome won't let Orbit read. */
+  page: PageContext | string | null;
+  api?: Api;
+  signedOut?: boolean;
+  /** What to do once it is up: a button to press, by its name, or something to type. */
+  steps?: Step[];
+};
 
-function States() {
-  const rich = contact();
-  const sparse = contact({
-    keyFacts: [],
-    sharedInterests: [],
-    opportunities: [],
-    openActionItems: [],
-    recentInteractions: [],
-    lastInteractionAt: null,
-    daysSinceLastInteraction: null,
-    closenessTier: "outer",
-    closeness: 0.15,
-    title: null,
-    tags: [],
-  });
-  const overdue = contact({
-    isFollowUpOverdue: true,
-    nextFollowUpAt: new Date(Date.now() - 21 * 864e5).toISOString(),
-    closenessTier: "mid",
-  });
+const roster = (guests: PageCandidate[]): EventRoster => ({ title: "Payments demo night", guests });
+const guest = (name: string): PageCandidate => ({ name });
+const connection = (name: string, subtitle: string): PageCandidate => ({
+  name,
+  profileUrl: `${profile}-${name.length}`,
+  subtitle,
+});
+const connections = (people: PageCandidate[]) =>
+  pageOf(null, "https://www.linkedin.com/mynetwork/invite-connect/connections/", { kind: "list", candidates: people });
+const luma = (guests: PageCandidate[]) =>
+  pageOf(null, "https://lu.ma/demo", { site: "luma", kind: "list", roster: roster(guests) });
+const draft: Step = { type: "Met at the payments meetup", into: "Where does this person fit?" };
 
-  const changed = panelState({
-    resolved: {
-      ...panelState().resolved,
-      status: "confident",
-      contact: rich,
+const STATES: Record<string, State> = {
+  home: { label: "Home", page: news },
+  "home-unclicked": { label: "Home, a tab nobody clicked", page: null },
+  "home-unreadable": { label: "Home, a page Orbit can't read", page: "chrome://settings" },
+  "home-nothing-due": { label: "Home, nothing due", page: news, api: atHome({ dueReminders: [], dueReminderTotal: 0 }) },
+  "home-one": { label: "Home, one due", page: news, api: atHome({ dueReminders: home.dueReminders!.slice(2), dueReminderTotal: 1 }) },
+  "home-more": { label: "Home, more than fit", page: news, api: atHome({ dueReminderTotal: 12 }) },
+  "home-no-reminders": { label: "Home, a plan without Reminders", page: news, api: atHome({ dueReminders: null, dueReminderTotal: 0 }) },
+  "home-failed": { label: "Home, couldn't load", page: news, api: { "GET /home": offline } },
+  "home-loading": { label: "Home, loading", page: news, api: { "GET /home": never } },
+  "home-done": {
+    label: "Home, just marked done",
+    page: news,
+    steps: [
+      { answer: atHome({ dueReminders: home.dueReminders!.filter((r) => r.id !== "r2"), dueReminderTotal: 2 }) },
+      'Mark "Send the deck" done',
+    ],
+  },
+  "home-note": { label: "Home, a note about someone", page: news, steps: ["PNPriya NairDesign Lead · Linear"] },
+  "home-signed-out": { label: "Home, signed out", page: null, signedOut: true },
+  known: { label: "Known, follow-up overdue", page: amara, api: knows(overdue) },
+  "known-spoken": { label: "Known, spoken before", page: amara, api: knows(contact()) },
+  "known-never": { label: "Known, never spoken", page: amara, api: knows(sparse) },
+  "known-changed": {
+    label: "Known, their role changed",
+    page: amara,
+    api: knows(contact(), {
       changes: [
         { field: "title", from: "Senior Engineer", to: "VP Engineering" },
         { field: "company", from: "Acme", to: "Stripe" },
       ],
-    },
-  });
+    }),
+  },
+  "known-long": {
+    label: "Known, a long name",
+    page: long,
+    api: knows({ ...overdue, fullName: LONG, closenessTier: "mid" }),
+  },
+  "known-post": { label: "Known, on their post", page: { ...amara, kind: "post" }, api: knows(sparse) },
+  "known-note": {
+    label: "Known, writing a note",
+    page: amara,
+    api: knows(overdue),
+    steps: ["Note", { type: "Owes me the RFC", into: "What happened?" }],
+  },
+  "known-note-signed-out": {
+    label: "Known, signed out while writing a note",
+    page: amara,
+    api: knows(overdue),
+    steps: ["Note", { type: "Owes me the RFC", into: "What happened?" }, "sign-out"],
+  },
+  "known-note-other-account": {
+    label: "Known, another account signed in while writing a note",
+    page: amara,
+    api: { ...knows(contact()), ...outdated },
+    steps: ["Note", { type: "Owes me the RFC", into: "What happened?" }, "other-account"],
+  },
+  "known-done": {
+    label: "Known, just marked done",
+    page: amara,
+    api: knows(overdue),
+    steps: [{ answer: knows(contact()) }, "Done"],
+  },
+  "known-done-failed": {
+    label: "Known, Done didn't work",
+    page: amara,
+    api: { ...knows(overdue), "POST /reminders": offline },
+    steps: ["Done"],
+  },
+  "known-activity": {
+    label: "Known, their activity page",
+    page: { ...amara, sourceUrl: "https://www.linkedin.com/in/someone/recent-activity/all/" },
+    api: knows(contact()),
+  },
+  new: { label: "New", page: luis },
+  "new-thin": { label: "New, only a name", page: pageOf({ name: "Luis Marte" }, profile) },
+  "new-nameless": { label: "New, no name", page: pageOf({ name: null }, profile) },
+  "new-long": { label: "New, a long name", page: long },
+  "new-saving": { label: "New, being saved", page: luis, api: { "POST /contacts": never }, steps: ["Add Luis to your orbit"] },
+  ambiguous: {
+    label: "Might be known",
+    page: amara,
+    api: { "POST /resolve": () => resolved({ status: "ambiguous", candidates }) },
+  },
+  roster: { label: "Guest list", page: luma(["Amara Osei", "Ben Adeyemi", "Hana Kim", LONG].map(guest)) },
+  "roster-empty": { label: "Guest list, not open", page: luma([]) },
+  connections: {
+    label: "Your connections",
+    page: connections([
+      connection("Ben Adeyemi", "Data Engineer at Ramp"),
+      connection("Hana Kim", "Founder at Mercury"),
+      connection(LONG, "Principal Distributed Systems Engineer at Pemberton & Associates Holdings"),
+    ]),
+  },
+  "connections-empty": { label: "Your connections, none showing", page: connections([]) },
+  feed: { label: "The feed", page: pageOf(null, "https://www.linkedin.com/feed/", { kind: "list" }) },
+  loading: { label: "Loading", page: amara, api: { "POST /resolve": never } },
+  "signed-out": { label: "Signed out", page: amara, signedOut: true },
+  "signed-out-waiting": { label: "Signed out, signing in", page: amara, signedOut: true, steps: ["Sign in to Orbit"] },
+  error: {
+    label: "Couldn't check",
+    page: amara,
+    api: { "POST /resolve": () => Promise.reject(new Error("Orbit had a problem answering.")) },
+  },
+  offline: { label: "Offline, nothing saved", page: amara, api: { "POST /resolve": offline } },
+  "offline-saved": {
+    label: "Offline, something saved",
+    page: amara,
+    api: knows(contact()),
+    steps: [{ answer: { "POST /resolve": offline } }, "icon"],
+  },
+  update: { label: "A newer version", page: luis, api: outdated },
+  strips: {
+    label: "All four strips",
+    page: luis,
+    api: outdated,
+    steps: [{ answer: { "POST /resolve": offline } }, "icon", draft, "move", "sign-out"],
+  },
+  settings: { label: "Settings", page: amara, api: { ...knows(overdue), ...outdated }, steps: ["Panel settings"] },
+  "settings-signed-out": { label: "Settings, signed out", page: null, signedOut: true, steps: ["Panel settings"] },
+};
 
-  return (
-    <>
-      <Frame label="Capture" note="the hero — stranger on LinkedIn">
-        <PanelHeader />
-        <IdentityZone page={page()} />
-        <VerdictZone>New to your orbit</VerdictZone>
-        <CaptureView page={page()} state={panelState()} api={api} onSaved={() => {}} />
-      </Frame>
+/* -------------------------------------------------------------------------- */
+/* One state, or all of them                                                  */
+/* -------------------------------------------------------------------------- */
 
-      <Frame label="Capture — thin page" note="only a name was readable">
-        <PanelHeader />
-        <IdentityZone page={page({ title: null, company: null, location: null, headline: null })} />
-        <VerdictZone>New to your orbit</VerdictZone>
-        <CaptureView
-          page={page({ title: null, company: null, location: null, headline: null })}
-          state={panelState({ resolved: { ...panelState().resolved, suggested: null } })}
-          api={api}
-          onSaved={() => {}}
-        />
-      </Frame>
+const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
-      <Frame label="Known contact" note="rich record + profile diff">
-        <PanelHeader />
-        <IdentityZone page={page()} />
-        <VerdictZone>
-          <OrbitGlyph tier="inner" size={16} />
-          <span style={{ flex: 1 }}>Inner orbit · last spoke 5 months ago</span>
-        </VerdictZone>
-        <KnownContactView
-          contact={rich}
-          page={page()}
-          state={changed}
-          api={api}
-          onChanged={() => {}}
-        />
-      </Frame>
+/** The panel's own code from the tab event up; only Chrome, the session and the server are pretend. */
+async function show({ page, api = {}, signedOut, steps = [] }: State) {
+  const server = { ...SERVER, ...api };
+  window.fetch = async (input, init) => {
+    const route = `${init?.method} ${String(input).split("/api/extension")[1]?.split("?")[0]}`;
+    try {
+      const data = await server[route]((init?.body ? JSON.parse(String(init.body)) : undefined) as never);
+      // Someone added is known from then on.
+      if (route === "POST /contacts") Object.assign(server, knows((data as SaveContactResponse).contact));
+      return Response.json({ ok: true, data });
+    } catch (error) {
+      if (error instanceof TypeError) throw error; // out of reach, and any route not listed above
+      return Response.json({ ok: false, error: { code: "server_error", message: (error as Error).message } }, { status: 500 });
+    }
+  };
+  const session = { isLoaded: true, userId: signedOut ? null : "preview", getToken: async () => null };
+  Object.assign(window, { previewSession: session });
 
-      <Frame label="Known contact — sparse" note="the common imported contact">
-        <PanelHeader />
-        <IdentityZone page={page()} />
-        <VerdictZone>
-          <OrbitGlyph tier="outer" size={16} />
-          <span style={{ flex: 1 }}>Outer orbit · never spoken</span>
-        </VerdictZone>
-        <KnownContactView
-          contact={sparse}
-          page={page()}
-          state={panelState({ starters: [starters[1]] })}
-          api={api}
-          onChanged={() => {}}
-        />
-      </Frame>
-
-      <Frame label="Known contact — on their post" note="Save post to Radar, with capture on">
-        <PanelHeader />
-        <IdentityZone page={postPage()} />
-        <VerdictZone>
-          <OrbitGlyph tier="outer" size={16} />
-          <span style={{ flex: 1 }}>Outer orbit · never spoken</span>
-        </VerdictZone>
-        <KnownContactView
-          contact={sparse}
-          page={postPage()}
-          state={panelState({ page: postPage(), me: meCaptureOn, starters: [starters[1]] })}
-          api={api}
-          onChanged={() => {}}
-        />
-      </Frame>
-
-      <Frame label="Overdue follow-up" note="the one element allowed to shout">
-        <PanelHeader />
-        <IdentityZone page={page()} />
-        <VerdictZone tone="alert">
-          <OrbitGlyph tier="mid" size={16} />
-          <span style={{ flex: 1 }}>Mid orbit · last spoke 5 months ago</span>
-        </VerdictZone>
-        <KnownContactView
-          contact={overdue}
-          page={page()}
-          state={panelState()}
-          api={api}
-          onChanged={() => {}}
-        />
-      </Frame>
-
-      <Frame label="Ambiguous" note="viewing and merging are different verbs">
-        <PanelHeader />
-        <IdentityZone page={page()} />
-        <VerdictZone tone="accent">Might be someone you know</VerdictZone>
-        <AmbiguousView candidates={candidates} onPick={() => {}} onCreateNew={() => {}} />
-      </Frame>
-
-      <Frame label="Needs site access" note="the panel's activeTab problem">
-        <PanelHeader />
-        <IdentityZone page={null} />
-        <VerdictZone tone="accent">Waiting on your go-ahead</VerdictZone>
-        <GrantAccessView pendingOrigin={null} onGranted={() => {}} />
-      </Frame>
-
-      <Frame label="Loading" note="staged arrival, reserved heights">
-        <PanelHeader />
-        <IdentityZone page={page()} />
-        <VerdictSkeleton />
-        <div style={{ flex: 1, padding: 12, display: "grid", gap: 8, alignContent: "start" }}>
-          <Skeleton className="h-2.5 w-24" />
-          <Skeleton className="h-[86px] w-full" />
-          <Skeleton className="h-[86px] w-full" />
-        </div>
-      </Frame>
-
-      <Frame label="Signed out">
-        <PanelHeader />
-        <IdentityZone page={page()} />
-        <VerdictZone tone="accent">Not signed in</VerdictZone>
-        <Notice
-          title="Orbit isn't signed in"
-          body="Sign in once and the extension picks up your session automatically."
-          action={
-            <div style={{ display: "grid", gap: 12, paddingTop: 4 }}>
-              <Button>Sign in to Orbit</Button>
-              <Meta>Orbit only reads a page when you click the icon.</Meta>
-            </div>
-          }
-        />
-      </Frame>
-
-      <Frame label="Nothing to add" note="company page / feed">
-        <PanelHeader />
-        <IdentityZone page={page({ name: null, title: null })} />
-        <VerdictZone>Can&apos;t read this page</VerdictZone>
-        <Notice
-          icon={<UserX size={18} />}
-          title="Nothing to add here"
-          body="Orbit works on someone's profile. Open a person and it'll tell you whether you already know them."
-        />
-      </Frame>
-
-      <Frame label="Error — no prior data" note="true failure, first load">
-        <PanelHeader />
-        <IdentityZone page={null} />
-        <VerdictZone tone="accent">
-          <CircleAlert size={11} />
-          <span style={{ flex: 1 }}>Orbit couldn&apos;t check this one</span>
-        </VerdictZone>
-        <Notice
-          icon={<CircleAlert size={18} />}
-          title="Orbit is having a moment"
-          body="Orbit sent an unreadable response."
-          action={<Button variant="outline">Try again</Button>}
-        />
-      </Frame>
-
-      <Frame label="Error — offline, stale data" note="the promise this pass fixes">
-        <PanelHeader />
-        <IdentityZone page={page()} stale />
-        <VerdictZone tone="accent">
-          <WifiOff size={11} />
-          <span style={{ flex: 1 }}>Offline — showing what Orbit had</span>
-          <button style={{ color: "var(--primary)" }}>Try again</button>
-        </VerdictZone>
-        <KnownContactView
-          contact={rich}
-          page={page()}
-          state={changed}
-          api={api}
-          onChanged={() => {}}
-        />
-      </Frame>
-    </>
+  let tab = { id: 1, url: page === null ? "" : typeof page === "string" ? page : page.url, status: "complete" as const };
+  let moved = () => {};
+  let iconClicked: Parameters<ReturnType<typeof createFakeBrowser>["onIntent"]>[0] = () => {};
+  installBrowser(
+    createFakeBrowser({
+      // What Chrome says about a copy loaded from a folder, and the longest answer.
+      requestUpdateCheck: async () => "unsupported",
+      activeTab: async () => tab,
+      runExtractor: async () => (page && typeof page !== "string" ? { page } : undefined),
+      onTabChange: (listener) => {
+        moved = listener as () => void;
+        return () => {};
+      },
+      onIntent: (listener) => {
+        iconClicked = listener;
+        return () => {};
+      },
+    })
   );
+
+  const root = createRoot(document.getElementById("root")!);
+  const render = () =>
+    root.render(
+      <StrictMode>
+        <App />
+      </StrictMode>
+    );
+  render();
+
+  for (const step of steps) {
+    await wait(500);
+    if (step === "icon") {
+      iconClicked({ id: crypto.randomUUID(), at: Date.now(), kind: "action", tabId: 1, windowId: 1 });
+    } else if (step === "move") {
+      tab = { ...tab, id: 2, url: `${tab.url}-else` };
+      moved();
+    } else if (step === "sign-out" || step === "other-account") {
+      session.userId = step === "sign-out" ? null : step;
+      render();
+    } else if (typeof step === "string") {
+      const button = [...document.querySelectorAll("button")].find(
+        (b) => b.textContent?.trim() === step || b.getAttribute("aria-label") === step
+      );
+      button?.focus();
+      button?.click();
+    } else if ("answer" in step) {
+      Object.assign(server, step.answer);
+    } else {
+      const field = document.querySelector<HTMLTextAreaElement>(`[placeholder="${step.into}"]`)!;
+      // React ignores a value set on the element itself; this is how a keystroke reaches it.
+      Object.getOwnPropertyDescriptor(Object.getPrototypeOf(field), "value")!.set!.call(field, step.type);
+      field.dispatchEvent(new Event("input", { bubbles: true }));
+    }
+  }
 }
 
-function Harness() {
+function EveryState() {
   const [dark, setDark] = useState(false);
-  document.documentElement.classList.toggle("dark", dark);
-  document.body.style.background = dark ? "#1b1b1b" : "#f4f3ef";
-
+  const [width, setWidth] = useState(360);
   return (
-    <div style={{ padding: 24, fontFamily: "system-ui" }}>
-      <div style={{ display: "flex", alignItems: "center", gap: 12, marginBottom: 20 }}>
-        <h1 style={{ fontSize: 16, margin: 0 }}>Orbit panel — states</h1>
-        <button
-          onClick={() => setDark((d) => !d)}
-          style={{
-            fontSize: 12,
-            padding: "4px 10px",
-            borderRadius: 6,
-            border: "1px solid rgba(128,128,128,.4)",
-            background: "transparent",
-            color: "inherit",
-            cursor: "pointer",
-          }}
-        >
-          {dark ? "Light" : "Dark"}
-        </button>
+    <div style={{ padding: 24, height: "100vh", overflow: "auto", boxSizing: "border-box" }}>
+      <div style={{ display: "flex", gap: 12, marginBottom: 20 }}>
+        <b>Orbit panel, every state</b>
+        {[320, 360, 480].map((w) => (
+          <button key={w} onClick={() => setWidth(w)} aria-pressed={w === width}>
+            {w === width ? <u>{w}px</u> : `${w}px`}
+          </button>
+        ))}
+        <button onClick={() => setDark(!dark)}>{dark ? "Light" : "Dark"}</button>
       </div>
       <div style={{ display: "flex", flexWrap: "wrap", gap: 24 }}>
-        <States />
+        {Object.entries(STATES).map(([id, { label }]) => (
+          <div key={id}>
+            <a href={`?state=${id}${dark ? "&dark" : ""}`}>{label}</a>
+            <iframe
+              title={label}
+              src={`?state=${id}${dark ? "&dark" : ""}`}
+              style={{ display: "block", width, height: 700, marginTop: 6, border: "1px solid #8886" }}
+            />
+          </div>
+        ))}
       </div>
     </div>
   );
 }
 
-createRoot(document.getElementById("root")!).render(
-  <StrictMode>
-    <Harness />
-  </StrictMode>
-);
+const asked = new URLSearchParams(location.search);
+document.documentElement.classList.toggle("dark", asked.has("dark"));
+const state = STATES[asked.get("state") ?? ""];
+if (state) void show(state);
+else createRoot(document.getElementById("root")!).render(<EveryState />);

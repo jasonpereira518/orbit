@@ -12,7 +12,7 @@ export const dynamic = "force-dynamic";
  */
 export const POST = extensionRoute<ResolveRequest, ResolveResponse>({
   schema: resolveRequestSchema,
-  handler: ({ userId, input }) => resolveContactFromPage(userId, input.page),
+  handler: ({ userId, input }) => resolveContactFromPage(userId, input.page, input.contactId),
 });
 
 export const OPTIONS = preflight;

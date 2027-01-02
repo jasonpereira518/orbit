@@ -2,6 +2,7 @@ import { useState } from "react";
 import { ScanSearch } from "lucide-react";
 import type { OrbitApi } from "@/lib/api";
 import { ApiError } from "@/lib/api";
+import { browser } from "@/lib/browser";
 import { APP_URL } from "@/lib/env";
 import { scanActivePage } from "@/lib/page";
 import { Button, Meta, Section } from "../components/ui";
@@ -28,7 +29,7 @@ export function ScanPageView({ api, enabled }: { api: OrbitApi; enabled: boolean
       <Section>
         <Meta>
           Turn on &ldquo;Save LinkedIn posts from the extension&rdquo; in{" "}
-          <button className="text-[var(--primary)] hover:underline" onClick={() => chrome.tabs.create({ url: `${APP_URL}/radar` })}>
+          <button className="text-[var(--primary)] hover:underline" onClick={() => browser().openTab(`${APP_URL}/radar`)}>
             Radar&rsquo;s settings
           </button>{" "}
           to scan this page for people you know.
