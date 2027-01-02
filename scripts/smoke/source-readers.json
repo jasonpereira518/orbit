@@ -573,6 +573,7 @@
   "smoke-server-graph.ts": [
     "src/app/(clerk)/(app)",
     "src/app/(clerk)/(app)/layout.tsx",
+    "src/app/(site)/page.tsx",
     "src/lib/admin-operations.ts",
     "src/lib/ai.ts",
     "src/lib/caldav/",

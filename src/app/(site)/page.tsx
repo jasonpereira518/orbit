@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
 import { LandingPage } from "@/components/landing/landing-page";
-import { isClerkConfigured, isDemoMode } from "@/lib/auth";
+import { isClerkConfigured, isDemoMode } from "@/lib/demo-account"; // not `@/lib/auth`: that loads `@/db`, which queries on load
 import { SHARE_CARD } from "@/lib/share-card";
 import { areSignUpsClosed } from "@/lib/signup-mode";
 

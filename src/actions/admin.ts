@@ -1387,7 +1387,7 @@ function revalidateAccess() {
 
 /**
  * Switch stealth on or off for the whole site. Takes effect within the proxy's cache window
- * (seconds), on every instance, with no deploy. Confirmed and reasoned in the UI because
+ * (up to half an hour), on every instance, with no deploy. Confirmed and reasoned in the UI because
  * turning it off opens every page to the public.
  */
 export async function setSiteStealthAction(input: {

@@ -103,8 +103,8 @@ export function StealthControl({
         title={stealth ? "Open the site to everyone?" : "Put the site in stealth?"}
         description={
           stealth
-            ? "Every page becomes public and anyone can create an account without an invitation. Waitlist links keep working. Reaches every server within about ten seconds."
-            : "Everyone without an account is sent to the waitlist from every page. People with an account sign in at /sign-in as usual; accounts created from now on need an invitation. Reaches every server within about ten seconds."
+            ? "Every page becomes public and anyone can create an account without an invitation. Waitlist links keep working. Reaches every server within about half an hour, or at once if you redeploy."
+            : "Everyone without an account is sent to the waitlist from every page. People with an account sign in at /sign-in as usual; accounts created from now on need an invitation. Reaches every server within about half an hour, or at once if you redeploy."
         }
         confirmLabel={stealth ? "Open the site" : "Turn on stealth"}
         danger={stealth}
