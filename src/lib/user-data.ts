@@ -122,6 +122,8 @@ import {
   userRecruiterLinks,
   userSettings,
   webhookEndpoints,
+  contactTouchCounts,
+  jobPostingMatches,
 } from "@/db/schema";
 import { purgeCapturePhotosForUser } from "@/lib/capture-photos";
 import { recomputeRecruiterRating,
@@ -268,7 +270,7 @@ type CategoryStep = {
 
 const STEPS: Record<DataCategory, CategoryStep> = {
   insights: {
-    exports: [own(aiSuggestions), own(recommendations), own(recommendationFeedback), own(radarRuns), own(radarOpportunities), own(userProjects), own(contactSignals), own(contactEmbeddings), own(memoryChunks), own(closenessCohorts, "user_id"), own(aiResultCache), own(aiBatchJobs), own(relationshipRuns), own(emailThreads), own(emailEvents), own(recruitingOverrides, "company_key")],
+    exports: [own(aiSuggestions), own(recommendations), own(recommendationFeedback), own(radarRuns), own(radarOpportunities), own(userProjects), own(contactSignals), own(contactEmbeddings), own(memoryChunks), own(closenessCohorts, "user_id"), own(aiResultCache), own(aiBatchJobs), own(relationshipRuns), own(emailThreads), own(emailEvents), own(recruitingOverrides, "company_key"), own(embeddingFailures)],
     counts: [aiSuggestions, recommendations, radarOpportunities, userProjects, contactEmbeddings, memoryChunks, closenessCohorts, emailThreads, emailEvents, recruitingOverrides],
     run: async (db, userId) => {
       // Background AI still in flight at a provider. Cancelled there first — the provider is
@@ -348,7 +350,7 @@ const STEPS: Record<DataCategory, CategoryStep> = {
     },
   },
   notes: {
-    exports: [own(interactions), own(noteBatches), own(interactionMentions), own(actionItems), own(meetingSessions), own(meetingTranscriptSegments), own(captureJobs), own(captureHandoffs), own(ignoredPeople), own(cloudNoteFiles), withUrl(own(capturePhotos), "/api/capture/photos/")],
+    exports: [own(interactions), own(noteBatches), own(interactionMentions), own(actionItems), own(meetingSessions), own(meetingTranscriptSegments), own(captureJobs), own(captureHandoffs), own(ignoredPeople), own(cloudNoteFiles), own(cloudNoteSources, "provider"), withUrl(own(capturePhotos), "/api/capture/photos/")],
     counts: [
       interactions,
       noteBatches,
@@ -554,6 +556,10 @@ const STEPS: Record<DataCategory, CategoryStep> = {
       own(recruiterMessages),
       own(recruiterScanState),
       own(recruiterContactUnlocks),
+      // Shared-directory rows this account created: who and which firm only. Contact details on
+      // a shared row may have come from other users, which no column records, so they stay
+      // out (this account's own copy of them is in `user_recruiter_links` above).
+      joined("recruiters_created", (userId, limit, offset) => sql`SELECT id, full_name, firm, specialty, created_at FROM recruiters WHERE created_by_user_id = ${userId} ORDER BY id LIMIT ${limit} OFFSET ${offset}`),
     ],
     counts: [userRecruiterLinks, recruiterMessages, recruiterContactUnlocks],
     run: async (db, userId) => {
@@ -747,6 +753,11 @@ const STEPS: Record<DataCategory, CategoryStep> = {
       own(contactExperiences),
       own(contactCareerMoves),
       own(emailSends),
+      // Derived from the notes, but derived about named people: AI-suggested opportunities,
+      // which job postings matched them, and how often they come up (privacy audit F-10).
+      own(contactOpportunities),
+      own(jobPostingMatches),
+      own(contactTouchCounts, "contact_id"),
       joined("contact_tags", (userId, limit, offset) => sql`SELECT ct.* FROM contact_tags ct JOIN contacts c ON c.id = ct.contact_id WHERE c.user_id = ${userId} ORDER BY ct.id LIMIT ${limit} OFFSET ${offset}`),
     ],
     // The `implies` list in `DATA_CATEGORY_META` is what stops this step from quietly

@@ -95,7 +95,7 @@ run(async () => {
 
     const exportA = await collectUserExport(A);
     const text = JSON.stringify(exportA);
-    t.check("A's export is the v2 format", exportA.format === "orbit-export/2");
+    t.check("A's export is the v3 format", exportA.format === "orbit-export/3");
     t.check("A's own contact is in it", text.includes(a.id) && text.includes("Ada Lovelace"));
     t.check("A's own interaction is in it", text.includes("Coffee with Ada about the analytical engine."));
     t.check("none of B's marked strings appear in A's export", !text.includes(MARK), text.includes(MARK) ? text.slice(Math.max(0, text.indexOf(MARK) - 200), text.indexOf(MARK) + 100) : "");
